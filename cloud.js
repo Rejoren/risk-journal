@@ -17,8 +17,12 @@ let G = null, user = read(USER), status = '', conflict = null, timer = 0, runnin
 function draw() {
   const box = $('acct');
   if (!config) { box.replaceChildren(); return; }
-  if (user) box.replaceChildren(el('span', user.name + (status ? '・' + status : ''), 'mut'), button('登出', logout));
-  else { const b = button('使用 Google 登入', login, 'pri'); b.disabled = !G; box.replaceChildren(b); }
+  if (user) {
+    const who = el('div', '', 'who');
+    who.append(el('b', user.name), el('span', status || ' '));
+    box.replaceChildren(el('span', [...user.name][0].toUpperCase(), 'ava'), who, button('登出', logout, 'small'));
+  }
+  else { const b = button('使用 Google 登入', login, 'pri small'); b.disabled = !G; box.replaceChildren(b); }
   const out = [];
   if (note) out.push(el('div', note, 'note'));
   if (user && conflict) out.push(panel('這台和雲端都有新的修改，請選擇要保留哪一份。另一份會先保存，可從下方復原。',
