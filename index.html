@@ -31,7 +31,7 @@ input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(-
 .warn{background:var(--badbg);color:var(--bad);border-radius:8px;padding:8px 10px;margin:8px 0}
 .note{border:1px solid var(--line);border-left:4px solid var(--ac);border-radius:8px;padding:8px 10px;margin:8px 0}
 .mut{color:var(--mut);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.neg{color:var(--bad)}.up{color:var(--up)}.down{color:var(--down)}
+.help{display:block;font-size:12px;line-height:1.45;margin-top:3px}.neg{color:var(--bad)}.up{color:var(--up)}.down{color:var(--down)}
 .sub{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}.sub button{padding:7px 2px;font-size:14px}
 .mini{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:4px 8px;font-size:15px;font-variant-numeric:tabular-nums}.mini span{display:block;font-size:12px;color:var(--mut)}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px}.head b{font-size:17px}
@@ -138,6 +138,7 @@ details>summary{cursor:pointer;padding:6px 0}#alerts details{background:var(--ba
 <label>期貨小口手續費（元，單邊）<input id="s_fS" type="number"></label>
 <label>上槓桿的條件<select id="s_first"><option value="1">同檔現貨獲利中才可以</option><option value="0">不檢查</option></select></label>
 </div>
+<details><summary>回撤警戒和停損幅度差在哪？</summary><div id="s_how"></div></details>
 <div class="row"><button class="pri" id="s_save">儲存設定</button></div>
 <p id="s_msg" class="mut" role="status"></p></div>
 <div class="card" id="install" hidden><h2>安裝到手機或電腦</h2>
@@ -306,12 +307,12 @@ function buy({sym,price,qty,date,tag,note,ma,kid='cash',month='',fixed}){
   if(!sym)return '請填股票代號或名稱。';if(!(price>0))return '請填進場價。';if(!(Number.isInteger(qty)&&qty>0))return u+'數要是 1 以上的整數。';
   if(!date||date>today())return '進場日期不能空白或晚於今天。';
   const a=autoStop(sym,price,qty,kid,month);if(a.bad)return a.bad;
-  const over=!fixed&&warnings(sym,price,qty,kid,month).length>0;
+  const overWhy=fixed?[]:warnings(sym,price,qty,kid,month),over=overWhy.length>0;
   if(a.pos&&pending(a.pos).length)return '這檔有減資或分割，請先到「持股」調整股數與成本。';
   if(fixed>0&&fixed<price&&!a.pos)a.stop=a.plan=fixed;
   if(!(a.stop>0))return '算不出停損價，請檢查進場價。';
   a.pos?.lots.forEach(t=>{if(t.stop!==a.stop){t.stop0=t.stop0||t.stop;t.stop=a.stop;t.stopSince=[date,t.stopSince||t.date].sort()[1]}t.plan=a.plan});
-  T.push({id:newId(),...a.z,sym:a.pos?.sym||sym,entry:price,stop:a.stop,plan:a.plan,qty,date,tag:tag||'',note:note||'',ma,over});
+  T.push({id:newId(),...a.z,sym:a.pos?.sym||sym,entry:price,stop:a.stop,plan:a.plan,qty,date,tag:tag||'',note:note||'',ma,over,...(over?{overWhy}:{})});
   return '';
 }
 /* 系統判定這次出場有沒有照計畫。計畫內的出場只有三種：到目標價、到停損價、進場後跌破均線 */
@@ -791,10 +792,15 @@ function render(){
   }else $('curve').replaceChildren(el('div','結束交易或更新持股價格後會顯示曲線。','mut'));
 }
 
+/* 舊紀錄沒存原因，只有停損虧損可以從紀錄本身回推 */
+function oldWhy(t){
+  const loss=-gain(t,t.stop0||t.stop,t.date),cap=S.capital*S.risk/100;
+  return [loss>cap*1.005?'打到停損約虧 '+money(loss)+' 元，超過單筆上限 '+money(cap)+' 元。':'這是舊紀錄，當時沒有存下原因。'];
+}
 /* 一檔股票的買賣明細，舊到新。減資調整過的批次顯示調整後的股數與成本 */
 function ledger(list){
   const lots=new Map();list.forEach(t=>{const k=lotKey(t);lots.has(k)?lots.get(k).push(t):lots.set(k,[t])});
-  const buys=[...lots.values()].map(l=>{const t=l.find(x=>!x.exit)||l[l.length-1];return {buy:true,t,date:t.date,price:t.paid||t.entry,qty:l.reduce((a,x)=>a+x.qty,0),tag:t.tag,note:t.note,over:l.some(x=>x.over),adjs:t.adjs||[],lots:l,sold:l.some(x=>x.exit)}});
+  const buys=[...lots.values()].map(l=>{const t=l.find(x=>!x.exit)||l[l.length-1];return {buy:true,t,date:t.date,price:t.paid||t.entry,qty:l.reduce((a,x)=>a+x.qty,0),tag:t.tag,note:t.note,over:l.some(x=>x.over),overWhy:l.find(x=>x.overWhy)?.overWhy||oldWhy(t),adjs:t.adjs||[],lots:l,sold:l.some(x=>x.exit)}});
   return [...buys,...sales(list)].sort((a,b)=>byDate(a,b)||(b.buy?1:0)-(a.buy?1:0));
 }
 /* 刪除類按鈕要按兩次 */
@@ -831,7 +837,7 @@ function list(){
       const row=el('div',null,'led'),t=el('div');
       if(x.buy){
         t.append(md(x.date)+(x.t.kind?' '+kindText(x.t):'')+' 買進 ',el('b',p4(x.price)),' × '+qtyText(x.qty,x.t)+(x.tag?'　'+x.tag:''));
-        if(x.over)t.append(el('div','進場時超出風控規則','neg'));if(x.note)t.append(el('div',x.note,'mut'));x.adjs.forEach(a=>t.append(el('div',adjText(a),'mut')));
+        if(x.over){t.append(el('div','進場時超出風控規則：','neg'));x.overWhy.forEach(w=>t.append(el('div','・'+w,'neg')))}if(x.note)t.append(el('div',x.note,'mut'));x.adjs.forEach(a=>t.append(el('div',adjText(a),'mut')));
         row.append(t);if(!x.sold)row.append(twice('刪除','確定刪除',()=>{T=T.filter(y=>!x.lots.includes(y));redo()}));
       }else{
         t.append(md(x.date)+(x.t.kind?' '+kindText(x.t):'')+' 賣出 ',el('b',px(x.price)),' × '+qtyText(x.qty,x.t)+'　',el('b',sgn(x.pnl),dir(x.pnl)));
@@ -849,8 +855,19 @@ function list(){
 function openSub(i){sub=i;list()}
 
 function tags(){$('t_tag').replaceChildren(...S.tags.split(/[,，]/).map(x=>x.trim()).filter(Boolean).map(x=>new Option(x,x)))}
+/* 設定欄位下方的說明 */
+const HELP={capital:'計算可買股數、帳戶市值和槓桿的基準。',risk:'一筆交易打到停損，最多虧本金的幾 %。',max:'超過這個檔數再買新股票，會警告。',dd:'看整個帳戶：市值從最高點回落這麼多，就提醒降低部位。',
+  disc:'照你券商的折扣填。',min:'每筆手續費的最低收費。',cut:'看單一筆：買進後跌多少就停損，用來算停損價和可買股數。',rr:'目標價 ＝ 進場價 ＋ 停損距離 × 這個數字。',mas:'收盤跌破這條均線就提醒。新增交易時可以逐筆改。',near:'離停損價或均線剩這麼近，就先提醒。',
+  ratioL:'券商借你的比例，其餘是自備款。',ratioO:'上櫃股票通常比上市低。',rate:'用來估計融資利息。',call:'融資股票市值 ÷ 借款，低於這個數字會被追繳。',fL:'買和賣各收一次。',fS:'買和賣各收一次。',first:'沒有獲利中的同檔現貨，就用融資或期貨，會警告。'};
+for(const k in HELP)$('s_'+k).after(el('span',HELP[k],'help'));
+function howText(){
+  const top=S.capital*1.1,one=S.capital*S.risk/100,most=Math.min(S.capital,one/(S.cut/100)),n=Math.ceil(S.dd/S.risk);
+  $('s_how').replaceChildren(...['停損幅度管每一筆：買 100 元的股票，跌 '+S.cut+'% 到 '+px(100-S.cut)+' 元就停損。單筆最多虧 '+money(one)+' 元，所以最多約買 '+money(most)+' 元。',
+    '回撤警戒管整個帳戶：如果帳戶最高到過 '+money(top)+' 元，跌到 '+money(top*(1-S.dd/100))+' 元就會提醒。它從最高點算，所以賺了又吐回去也會提醒。',
+    '照目前設定，大約連續 '+n+' 筆都停損，就會碰到回撤警戒，這時應該先縮小部位。','停損幅度設得小，可以買比較多股，但容易被正常波動掃出場；設得大則相反。'].map(x=>el('p',x,'mut')));
+}
 let unsaved=false;
-function fill(){if(!unsaved)for(const k in S)$('s_'+k).value=$('s_'+k).className==='num'?group(S[k]):S[k];tags();DRAFT.forEach(i=>{const n=$(i);if(draft[i])n.value=n.className==='num'?group(draft[i]):draft[i];else if(n.tagName==='SELECT')n.selectedIndex=0;else n.value=''});if(!draft.t_ma)$('t_ma').value=S.mas;if(!$('t_date').value)$('t_date').value=today()}
+function fill(){howText();if(!unsaved)for(const k in S)$('s_'+k).value=$('s_'+k).className==='num'?group(S[k]):S[k];tags();DRAFT.forEach(i=>{const n=$(i);if(draft[i])n.value=n.className==='num'?group(draft[i]):draft[i];else if(n.tagName==='SELECT')n.selectedIndex=0;else n.value=''});if(!draft.t_ma)$('t_ma').value=S.mas;if(!$('t_date').value)$('t_date').value=today()}
 
 function hideAlerts(){const b=$('stockalerts');if(b)b.hidden=!$('hold').hidden}
 [['calc','部位計算'],['log','交易紀錄'],['hold','持股'],['dash','帳戶市值'],['set','設定']].forEach(([id,name],i)=>{
@@ -892,7 +909,7 @@ $('csv').onclick=()=>{
   if(!T.length)return;
   const cell=v=>{let s=String(v??'');if(typeof v==='string'&&/^[=+\-@\t]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
   const rows=[['進場日期','股票','策略','進場價','停損價','原停損價','股數','出場日期','出場價','損益（元）','照計畫','進場時超出規則','進場理由','股數調整','判定原因','類型','融資金額'],
-    ...[...T].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.sym,t.tag,t.entry,t.stop,t.stop0||t.stop,t.qty,t.exitDate,t.exit,t.exit?pnlOf(t):'',t.exit&&t.followed!=null?(t.followed?'是':'否'):'',t.over?'是':'否',t.note,(t.adjs||[]).map(adjText).join('；'),t.why||'',kindText(t),t.loan||''])];
+    ...[...T].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.sym,t.tag,t.entry,t.stop,t.stop0||t.stop,t.qty,t.exitDate,t.exit,t.exit?pnlOf(t):'',t.exit&&t.followed!=null?(t.followed?'是':'否'):'',t.over?'是'+(t.overWhy?'：'+t.overWhy.join('；'):''):'否',t.note,(t.adjs||[]).map(adjText).join('；'),t.why||'',kindText(t),t.loan||''])];
   const a=el('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv'}));
   a.download='交易紀錄_'+today()+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1e3);
 };
