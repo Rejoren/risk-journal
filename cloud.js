@@ -59,7 +59,7 @@ async function once() {
     if (remote && remote.rev !== base && remote.data !== cur) {
       const data = JSON.parse(remote.data);
       if (!App.validData(data)) throw new Error('bad data');
-      if (touched) { conflict = {rev: remote.rev, data, trades: data.T.length}; return say('等你選擇'); }
+      if (touched && App.mine(data) !== App.mine()) { conflict = {rev: remote.rev, data, trades: data.T.length}; return say('等你選擇'); }
       take(id, data, remote.rev);
     } else if (remote && remote.data === cur) write(metaKey(id), stamp(remote.rev, cur));
     else if (dirty) {

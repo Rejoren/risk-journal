@@ -31,7 +31,7 @@ input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(-
 .warn{background:var(--badbg);color:var(--bad);border-radius:8px;padding:8px 10px;margin:8px 0}
 .note{border:1px solid var(--line);border-left:4px solid var(--ac);border-radius:8px;padding:8px 10px;margin:8px 0}
 .mut{color:var(--mut);font-size:13px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.help{display:block;font-size:12px;line-height:1.45;margin-top:3px}.neg{color:var(--bad)}.up{color:var(--up)}.down{color:var(--down)}
+.edit{padding:8px 0 12px}.help{display:block;font-size:12px;line-height:1.45;margin-top:3px}.neg{color:var(--bad)}.up{color:var(--up)}.down{color:var(--down)}
 .sub{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}.sub button{padding:7px 2px;font-size:14px}
 .mini{display:grid;grid-template-columns:repeat(4,auto);justify-content:space-between;gap:4px 8px;font-size:15px;font-variant-numeric:tabular-nums}.mini span{display:block;font-size:12px;color:var(--mut)}
 .head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:4px}.head b{font-size:17px}
@@ -57,6 +57,7 @@ details>summary{cursor:pointer;padding:6px 0}#alerts details{background:var(--ba
 <label>股票代號或名稱（選填）<input id="c_sym" autocomplete="off"></label>
 <label>進場價<input id="c_entry" class="num"></label>
 <label>停損價<input id="c_stop" class="num"></label>
+<label>股數<input id="c_qty" class="num"></label>
 </div>
 <div class="row"><button class="pri" id="c_go">計算</button></div>
 <p class="mut" id="c_how"></p></div>
@@ -118,12 +119,11 @@ details>summary{cursor:pointer;padding:6px 0}#alerts details{background:var(--ba
 <section id="set" hidden>
 <div class="card"><h2>風控設定</h2><div class="grid">
 <label>總本金（元）<input id="s_capital" class="num"></label>
-<label>單筆風險上限（%）<input id="s_risk" type="number" step="0.1"></label>
+<label>單檔虧損上限（總本金的 %）<input id="s_risk" type="number" step="0.1"></label>
 <label>持股檔數上限<input id="s_max" type="number"></label>
 <label>回撤警戒（%）<input id="s_dd" type="number" step="0.5"></label>
 <label>手續費折數（6 折填 6，無折扣填 10）<input id="s_disc" type="number" step="0.1"></label>
 <label>最低手續費（元）<input id="s_min" class="num"></label>
-<label>預設停損幅度（%）<input id="s_cut" type="number" step="0.5"></label>
 <label>目標盈虧比（賺幾元：賠 1 元）<input id="s_rr" type="number" step="0.1"></label>
 <label>預設均線停損提醒<select id="s_mas"><option value="0">不使用</option><option value="10">10 日線</option><option value="20">20 日線</option><option value="60">60 日線</option><option value="10,60">10、60 日線</option><option value="20,60">20、60 日線</option><option value="10,20,60">10、20、60 日線</option></select></label>
 <label>距停損多近時預先提醒（%）<input id="s_near" type="number" step="0.5"></label>
@@ -138,7 +138,7 @@ details>summary{cursor:pointer;padding:6px 0}#alerts details{background:var(--ba
 <label>期貨小口手續費（元，單邊）<input id="s_fS" type="number"></label>
 <label>上槓桿的條件<select id="s_first"><option value="1">同檔現貨獲利中才可以</option><option value="0">不檢查</option></select></label>
 </div>
-<details><summary>回撤警戒和停損幅度差在哪？</summary><div id="s_how"></div></details>
+<details><summary>單檔虧損上限和回撤警戒差在哪？</summary><div id="s_how"></div></details>
 <div class="row"><button class="pri" id="s_save">儲存設定</button></div>
 <p id="s_msg" class="mut" role="status"></p></div>
 <div class="card" id="install" hidden><h2>安裝到手機或電腦</h2>
@@ -160,23 +160,23 @@ let uid='';try{uid=JSON.parse(localStorage.getItem(USER))?.uid||''}catch(e){}
 const keyFor=u=>u?BASE+':'+u:BASE;
 let KEY=keyFor(uid);
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2,cut:5,rr:2,ratioL:60,ratioO:50,rate:6.5,call:120,fL:50,fS:20,first:'1'};
+const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2,rr:2,ratioL:60,ratioO:50,rate:6.5,call:120,fL:50,fS:20,first:'1'};
 let S,T,E,H,A,C,K,draft,canSave=true;
 function readStore(){
   S={...DEF};T=[];E={};H={};A={};C=[];K={};draft={};
-  try{const d=JSON.parse(localStorage.getItem(KEY));if(d){Object.assign(S,d.S);T=d.T||[];E=d.E||{};H=d.H||{};A=d.A||{};C=d.C||[];K=d.K||{};draft=d.draft||{}}}catch(e){canSave=false}
+  try{const d=JSON.parse(localStorage.getItem(KEY));if(d){for(const k in DEF)if(typeof d.S?.[k]===typeof DEF[k])S[k]=d.S[k];T=d.T||[];E=d.E||{};H=d.H||{};A=d.A||{};C=d.C||[];K=d.K||{};draft=d.draft||{}}}catch(e){canSave=false}
 }
 readStore();
 const payload=()=>({S,T,E,H,A,C,K});
-const DRAFT=['c_sym','c_entry','c_stop','t_sym','t_entry','t_date','t_qty','t_kind','t_month','t_tag','t_ma','t_note'];
+const DRAFT=['c_sym','c_entry','c_stop','c_qty','t_sym','t_entry','t_date','t_qty','t_kind','t_month','t_tag','t_ma','t_note'];
 function save(){DRAFT.forEach(i=>draft[i]=$(i).value);try{localStorage.setItem(KEY,JSON.stringify({...payload(),draft}));canSave=true}catch(e){canSave=false}window.onAppSave?.()}
 
 const fee=v=>v?Math.max(S.min,Math.floor(v*0.001425*S.disc/10)):0;
 const net=(e,x,q,tax)=>(x-e)*q-fee(e*q)-fee(x*q)-Math.floor(x*q*tax/100);
 const riskOf=(e,s,q,tax)=>-net(e,s,q,tax);
-function maxQty(e,s,tax){
+function maxQty(e,s,tax,budget=S.capital*S.risk/100){
   if(!(e>0&&s>0&&s<e&&S.capital>0))return 0;
-  const budget=S.capital*S.risk/100;let lo=0,hi=Math.floor(S.capital/e);
+  let lo=0,hi=Math.floor(S.capital/e);
   while(lo<hi){const m=Math.ceil((lo+hi)/2);(riskOf(e,s,m,tax)<=budget&&e*m+fee(e*m)<=S.capital)?lo=m:hi=m-1}
   return lo;
 }
@@ -255,25 +255,34 @@ const positions=()=>[...byCode(openT(),pidOf).values()].map(l=>posOf(l.sort(byDa
 const posByKey=k=>posOf(openT().filter(t=>pidOf(t)===k).sort(byDate));
 const stopLoss=p=>Math.max(0,-p.lots.reduce((a,t)=>a+gain(t,p.stop,p.pdate||t.date),0));
 const unreal=p=>p.lots.reduce((a,t)=>a+gain(t,p.price,p.pdate),0);
-const targetOf=p=>{const plan=p.plan<p.entry?p.plan:p.entry*(1-S.cut/100);return p.entry+S.rr*(p.entry-plan)};
+/* 整筆虧光也不到上限時沒有停損價，存 .01 代表 */
+const NONE=.01,noStop=v=>v<=NONE,stopText=v=>noStop(v)?'不需要':px(v);
+const targetOf=p=>noStop(p.plan)?null:p.entry+S.rr*Math.max(0,p.entry-p.plan),targetText=p=>{const t=targetOf(p);return t==null?'—':px(t)};
 /* 一次賣出算一筆 */
 function sales(list){
   const m=new Map();list.filter(t=>t.exit).forEach(t=>{const k=t.sid||t;m.has(k)?m.get(k).push(t):m.set(k,[t])});
   return [...m.values()].map(p=>({t:p[0],pieces:p,date:p[0].exitDate,price:p[0].exit,qty:p.reduce((a,t)=>a+t.qty,0),pnl:p.reduce((a,t)=>a+pnlOf(t),0),followed:p[0].followed,why:p[0].why})).sort(byDate);
 }
 
-/* 系統帶入的停損價：虧到本金上限的價格，和預設停損幅度，取離進場價較近的一個。加碼時不會把原停損往下調 */
+/* 一檔股票已經用掉的虧損額度：其他部位打到停損的虧損，加上這一輪持有期間已實現的虧損 */
+function usedRisk(code,pid){
+  const ps=positions().filter(p=>p.key===code);if(!ps.length)return 0;
+  const from=ps.map(p=>p.date).sort()[0],real=T.filter(t=>t.exit&&keyOf(t.sym)===code&&t.exitDate>=from).reduce((a,t)=>a+pnlOf(t),0);
+  return ps.filter(p=>p.pid!==pid).reduce((a,p)=>a+stopLoss(p),0)+Math.max(0,-real);
+}
+/* 停損價：打到時，這檔合計剛好虧到總本金的上限。b 是均價 entry、總量 qty 的部位 */
+function planStop(b){
+  const etf=isEtf(b.sym),avg=b.entry,cap=S.capital*S.risk/100,used=usedRisk(keyOf(b.sym),pidOf(b)),budget=Math.max(0,cap-used),risk=x=>-gain({...b,date:'9999'},x,'');
+  if(risk(0)<=budget)return {plan:NONE,by:'none',used,cap,budget,risk};
+  let lo=0,hi=avg;for(let i=0;i<60;i++){const m=(lo+hi)/2;risk(m)>budget?lo=m:hi=m}
+  const plan=toTick(hi,etf,true);return plan<avg?{plan,by:'risk',used,cap,budget,risk}:{plan:toTick(avg*.999,etf,false),by:'full',used,cap,budget,risk};
+}
+/* 加碼時不會把原停損往下調 */
 function autoStop(sym,price,qty,kid='cash',month=''){
   const z=spec(sym,kid,month,price,qty);if(z.bad)return {bad:z.bad};
-  const pos=posByKey(pidOf(z)),etf=isEtf(sym),total=qty+(pos?.qty||0),avg=(price*qty+(pos?pos.entry*pos.qty:0))/total,budget=S.capital*S.risk/100;
-  const all={...z,entry:avg,qty:total,date:'9999'},risk=(x,q=total)=>-gain({...all,qty:q},x,'');
-  let lo=0,hi=avg;
-  if(risk(0)<=budget)hi=0;else for(let i=0;i<60;i++){const m=(lo+hi)/2;risk(m)>budget?lo=m:hi=m}
-  const cutAt=avg*(1-S.cut/100);let plan=toTick(Math.max(hi,cutAt),etf,true),by=hi>cutAt?'risk':'cut';
-  if(plan>=avg)plan=toTick(avg*.999,etf,false);
-  const keep=pos&&pos.stop>plan,stop=keep?pos.stop:plan,step=kid==='margin'?1000:1,one=risk(cutAt,step);
-  const need=isFut(z)?marginAt({...z,qty},price,1)||0:price*qty+fee(price*qty)-(z.loan||0);
-  return {z,pos,avg,total,plan,stop,step,one,need,by:keep?'keep':by,room:kid==='cash'?maxQty(avg,cutAt,z.tax):Math.floor(budget/one)*step,loss:risk(stop),budget,target:targetOf({entry:avg,plan})};
+  const pos=posByKey(pidOf(z)),total=qty+(pos?.qty||0),avg=(price*qty+(pos?pos.entry*pos.qty:0))/total,k=planStop({...z,entry:avg,qty:total});
+  const keep=pos&&pos.stop>k.plan,stop=keep?pos.stop:k.plan,need=isFut(z)?marginAt({...z,qty},price,1)||0:price*qty+fee(price*qty)-(z.loan||0);
+  return {z,pos,avg,total,...k,stop,need,by:keep?'keep':k.by,loss:k.risk(noStop(stop)?0:stop),target:targetOf({entry:avg,plan:k.plan})};
 }
 function warnings(sym,price,qty,kid='cash',month=''){
   const w=[],code=keyOf(sym);if(!sym)return w;
@@ -283,9 +292,7 @@ function warnings(sym,price,qty,kid='cash',month=''){
   const a=autoStop(sym,price,qty,kid,month);if(a.bad)return [a.bad];
   if(a.pos&&price<a.pos.entry)w.push('買進價低於目前均價 '+p4(a.pos.entry)+'：這是虧損加碼。');
   if(kid!=='cash'&&S.first==='1'&&!same.some(p=>!p.kind&&p.price>0&&unreal(p)>0))w.push('槓桿加碼要等同檔現貨先獲利，這檔目前沒有獲利中的現貨。');
-  if(kid!=='cash'&&a.one>a.budget)w.push('停損留 '+S.cut+'% 空間時，'+(kid==='margin'?'一張':'一口')+'就約虧 '+money(a.one)+' 元，超過單筆上限 '+money(a.budget)+' 元。');
-  const rest=same.filter(p=>p.pid!==pidOf(a.z)).reduce((x,p)=>x+stopLoss(p),0);
-  if(a.loss+rest>a.budget*1.005)w.push((rest?'這檔所有部位合計，':'')+'停損時約虧 '+money(a.loss+rest)+' 元，超過上限 '+money(a.budget)+' 元。'+(rest?'可先把原部位的停損往上調。':'請減少數量。'));
+  if(a.loss+a.used>a.cap*1.005)w.push('停損時這檔合計約虧 '+money(a.loss+a.used)+' 元，超過上限 '+money(a.cap)+' 元。'+(a.used?'原有部位已用掉 '+money(a.used)+' 元，可先把原部位的停損往上調。':'請減少數量。'));
   const free=account().cash;if(a.need>free)w.push('需要 '+money(a.need)+' 元'+(kid==='cash'?'':kid==='margin'?'自備款':'原始保證金')+'，可用現金只有 '+money(free)+' 元。');
   return w;
 }
@@ -293,12 +300,12 @@ function autoText(sym,price,qty,kid='cash',month=''){
   const box=el('div',null,'note'),u=unitOf(kid);if(!(price>0&&qty>0)){box.className='mut';box.textContent='填入進場價和'+u+'數，系統會自動帶入停損價和目標價。';return box}
   const a=autoStop(sym,price,qty,kid,month),line=el('div');if(a.bad){box.textContent=a.bad;return box}
   if(a.pos)line.append('加碼後 '+money(a.total)+' '+u+'，均價 ',el('b',p4(a.avg)),'　');
-  line.append('停損價 ',el('b',px(a.stop)),'（'+((a.stop/a.avg-1)*100).toFixed(1)+'%）　目標價 ',el('b',px(a.target)));
+  line.append('停損價 ',el('b',stopText(a.stop)),(noStop(a.stop)?'':'（'+((a.stop/a.avg-1)*100).toFixed(1)+'%）')+'　目標價 ',el('b',a.target==null?'—':px(a.target)));
   box.append(line);
   if(kid==='margin')box.append(el('div','買進 '+money(price*qty)+' 元，融資 '+money(a.z.loan)+' 元，自備 '+money(a.need)+' 元。利息一天約 '+money(a.z.loan*S.rate/36500)+' 元。'));
   if(isFut(a.z))box.append(el('div','合約總值 '+money(price*qty*a.z.mult)+' 元（每口 '+money(a.z.mult)+' 股），原始保證金約 '+money(a.need)+' 元。最後交易日約 '+expiry(month)+'。'));
   box.append(el('div',(a.loss>0?'打到停損約虧 '+money(a.loss)+' 元，是本金的 '+(a.loss/S.capital*100).toFixed(2)+'%。':'停損價已高於成本。')+
-    ({risk:'依單筆最大虧損 '+S.risk+'% 算出。'+(a.stop>a.avg*.97?'數量偏多，停損離成本太近，容易被正常波動掃到；若要留 '+S.cut+'% 空間，總共最多 '+money(a.room)+' '+u+'。':''),cut:'數量較少，還用不到 '+S.risk+'% 的額度，所以用預設停損幅度 '+S.cut+'%。',keep:'沿用原本較高的停損價。'})[a.by]+'目標價依盈虧比 '+S.rr+' 算出。','mut'));
+    ({risk:'停損價依單檔最多虧 '+money(a.cap)+' 元（總本金 '+S.risk+'%）算出'+(a.used?'，已扣掉原有部位的 '+money(a.used)+' 元':'')+'。'+(a.stop>a.avg*.97?'數量偏多，停損離成本很近，容易被正常波動掃到；想把停損放遠，請減少數量。':''),full:'這檔的虧損額度已經用完。',none:'部位很小，整筆虧光也不到總本金的 '+S.risk+'%，所以沒有停損價。',keep:'沿用原本較高的停損價。'})[a.by]+(a.target==null?'':'目標價依盈虧比 '+S.rr+' 算出。'),'mut'));
   return box;
 }
 /* 新倉與加碼共用。回傳錯誤訊息，成功回傳空字串。fixed 是轉倉時指定的停損價 */
@@ -320,11 +327,12 @@ function judge(p,price,date){
   const h=H[p.pk]||{},target=targetOf(p),ds=Object.keys(h).filter(d=>d>p.stopSince&&d<date).sort(),touch=ds.find(d=>(h[d][1]||h[d][0])<=p.stop);
   if(touch&&ds.some(d=>d>touch))return [false,md(touch)+' 已觸及停損價，拖到 '+md(date)+' 才出場'];
   if(price<p.entry&&p.loose)return [false,'停損價曾經調低'];
-  if(price>=target*(1-1e-9))return [true,'達到目標價 '+px(target)];
+  if(target==null&&noStop(p.stop))return [true,'部位很小，沒有停損價和目標價'];
+  if(target!=null&&price>=target*(1-1e-9))return [true,'達到目標價 '+px(target)];
   if(price<=p.stop||touch)return [true,'到停損價出場'];
   const ma=maOf(p).map(n=>maInfo(p,n,date)).find(m=>m.days&&!m.capped&&m.from>p.date);
   if(ma)return [true,'跌破 '+ma.n+' 日線出場'];
-  return price>p.entry?[false,'未達目標價 '+px(target)]:[false,'還沒到停損價就出場'];
+  return price>p.entry?[false,target==null?'還沒到停損價就出場':'未達目標價 '+px(target)]:[false,'還沒到停損價就出場'];
 }
 /* force：[是否照計畫或 null, 原因]，轉倉與到期結算用 */
 function sell(p,price,qty,date,force){
@@ -341,6 +349,50 @@ function sell(p,price,qty,date,force){
     if(q<t.qty){const {id,...rest}=t,part=t.loan?{loan:Math.round(t.loan*q/t.qty)}:{};T.splice(T.indexOf(t),0,{...rest,...out,...part,src:lotKey(t),qty:q,part:true});t.qty-=q;if(t.loan)t.loan-=part.loan}else Object.assign(t,out);
   }
   return '';
+}
+/* 把系統算的停損價套到整個部位，不算使用者調低 */
+function setRule(p,plan){p.lots.forEach(t=>{t.stop=t.plan=plan;delete t.stop0;delete t.loose;t.stopSince=p.lots[p.lots.length-1].date})}
+/* 改動過去的交易後，已記錄的權益跟著修正 */
+function valueAt(list,d){
+  let v=0;for(const t of list){if(t.date>d)continue;if(t.exit&&t.exitDate<=d)v+=pnlOf(t);else{const h=H[pkOf(t)]?.[d];if(!h)return null;v+=gain(t,h[0],d)}}return v;
+}
+function rewrite(f){
+  const old=T,keep=JSON.stringify(T),e=f();if(e){T=JSON.parse(keep);return e}
+  const was=JSON.parse(keep);for(const d in E){const a=valueAt(was,d),b=valueAt(T,d);if(a!=null&&b!=null)E[d]+=b-a}
+  return '';
+}
+/* 修改一批買進：同部位的買賣依日期重新走一遍，均價與損益才會一致 */
+function editBuy(lot,o){
+  if(!(o.price>0))return '請填進場價。';if(!(Number.isInteger(o.qty)&&o.qty>0))return unitOf(o.kid)+'數要是 1 以上的整數。';
+  if(!o.date||o.date>today())return '進場日期不能空白或晚於今天。';
+  T.forEach(t=>{if(!t.id&&!t.src)t.id=newId()});
+  const key=lotKey(lot),pid=pidOf(lot);
+  return rewrite(()=>{
+    const all=T.filter(t=>pidOf(t)===pid),mine=all.filter(t=>lotKey(t)===key),sold=mine.some(t=>t.exit);
+    if(all.some(t=>(t.adjs||[]).length))return '這個部位調整過股數（減資、分割），請先復原調整再修改。';
+    const z=spec(lot.sym,o.kid,o.month,o.price,o.qty);if(z.bad)return z.bad;
+    const moved=pidOf(z)!==pid;if(moved&&sold)return '已經賣出過，不能改類型或月份。';
+    const before=posByKey(pid),auto=p=>!p||p.stop===p.plan,wasAuto=auto(before),target=moved?posByKey(pidOf(z)):null,targetAuto=auto(target);
+    const strip=({exit,exitDate,followed,why,sid,part,src,paid,price,pdate,...t})=>t,groups=new Map();
+    all.forEach(t=>{const k=lotKey(t);groups.has(k)?groups.get(k).push(t):groups.set(k,[t])});
+    const lots=[...groups].map(([k,l])=>{const t=l.find(x=>!x.exit)||l[l.length-1];return {...strip(t),id:k,entry:t.paid||t.entry,qty:l.reduce((a,x)=>a+x.qty,0),...(t.loan?{loan:l.reduce((a,x)=>a+x.loan,0)}:{})}});
+    const out=sales(all).map(x=>({sell:true,date:x.date,price:x.price,qty:x.qty,force:[x.followed??null,x.why]}));
+    T=T.filter(t=>pidOf(t)!==pid);
+    const i=lots.findIndex(t=>t.id===key),old=lots[i],next={...old,...z,sym:old.sym,entry:o.price,qty:o.qty,date:o.date,tag:o.tag,note:o.note};
+    if(z.kind!=='margin'){delete next.loan;delete next.rate}if(z.kind!=='fut')for(const k of ['size','month','con','mult','fee'])delete next[k];if(!z.kind)delete next.kind;
+    if(!sold){
+      const rest=lots.filter(t=>t.id!==key);T.push(...rest);const w=warnings(old.sym,o.price,o.qty,o.kid,o.month);T=T.filter(t=>!rest.includes(t));
+      next.over=w.length>0;if(w.length)next.overWhy=w;else delete next.overWhy;
+    }
+    lots[i]=next;
+    for(const e of [...lots,...out].sort((a,b)=>byDate(a,b)||(a.sell?1:0)-(b.sell?1:0))){
+      if(!e.sell){T.push(e);continue}
+      const p=posByKey(pid),bad=p?sell(p,e.price,e.qty,e.date,e.force):'沒有持股';if(bad)return '這樣改會讓 '+md(e.date)+' 賣出 '+qtyText(e.qty,lot)+' 對不上：'+bad;
+    }
+    syncPrices();
+    for(const [k,ok] of [[pid,wasAuto],[pidOf(z),moved?targetAuto:wasAuto]]){const p=posByKey(k);if(!p)continue;const plan=planStop(p).plan;if(ok||p.stop>=p.entry&&!(before?.stop>=before?.entry))setRule(p,plan);else p.lots.forEach(t=>{t.plan=plan;t.stop=p.stop})}
+    return '';
+  });
 }
 /* 轉倉：平掉舊月份、同口數建新月份，停損與現價的距離不變 */
 function roll(p,out,month,into,date){
@@ -509,7 +561,7 @@ function head(title,p){
 }
 function figures(p,full){
   const m=el('div',null,'mini'),ok=p.price>0&&!pending(p).length;
-  m.append(kv('進場均價',p4(p.entry)),kv('停損價',px(p.stop)),kv('目標價',px(targetOf(p))),kv((isFut(p)?'結算 ':'收盤 ')+(p.pdate?md(p.pdate):''),p.price?px(p.price):'—'));
+  m.append(kv('進場均價',p4(p.entry)),kv('停損價',stopText(p.stop)),kv('目標價',targetText(p)),kv((isFut(p)?'結算 ':'收盤 ')+(p.pdate?md(p.pdate):''),p.price?px(p.price):'—'));
   if(full&&ok)m.append(kv('未實現損益',sgn(unreal(p)),dir(unreal(p))),kv('價差',(p.price>=p.entry?'+':'')+((p.price/p.entry-1)*100).toFixed(2)+'%',dir(p.price-p.entry)));
   if(p.loan){const v=(ok?p.price:p.entry)*p.qty;m.append(kv('融資金額',money(p.loan)),kv('已計利息',money(p.lots.reduce((a,t)=>a+interest(t,p.pdate||''),0))),kv('維持率',(v/p.loan*100).toFixed(0)+'%'),kv('追繳價',px(p.loan*S.call/100/p.qty)))}
   if(isFut(p)){const x=ok?p.price:p.entry,c=callPrice(p);m.append(kv('合約總值',money(x*units(p))),kv('原始保證金',money(marginAt(p,x,1)||0)),kv('追繳價',c?px(c):'—'),kv('最後交易日',md(expiry(p.month))))}
@@ -525,7 +577,7 @@ function holdings(){
     if(k.pend.length)d.append(el('div','調整股數與成本後才計算損益。','mut'));
     k.hit.forEach(x=>d.append(el('div',x+'。','warn')));k.near.forEach(x=>d.append(el('div',x+'。','note')));
     more.append(el('summary',isFut(p)?'均線、停損與轉倉':'均線與調整'));
-    if(p.price>p.stop&&!k.pend.length)info('距停損價還有 '+((1-p.stop/p.price)*100).toFixed(1)+'%');
+    if(p.price>p.stop&&!noStop(p.stop)&&!k.pend.length)info('距停損價還有 '+((1-p.stop/p.price)*100).toFixed(1)+'%');
     if(p.loan)info('追繳價只用這檔估算，實際看整戶維持率。利息依年利率 '+p.rate+'% 估計。');
     if(isFut(p))info('追繳價假設只放原始保證金，實際看帳戶裡的保證金。K 線是現股，期貨價格會有價差。除息時期交所會調整權益數，這裡沒有計入。');
     k.mas.forEach(x=>{
@@ -627,6 +679,8 @@ function editStop(t){
   numeric(x);x.value=group(t.stop);m.removeAttribute('id');m.value=maOf(t).join(',')||'0';
   a.append(x);b.append(m);g.append(a,b);msg.setAttribute('role','status');
   const row=el('div',null,'row');row.append(ok);box.append(el('summary','調整停損'),g,row,msg);
+  const rule=planStop(t);
+  if(rule.plan!==t.stop&&!(t.price<=rule.plan)){const u=el('button','改用系統停損價 '+stopText(rule.plan));u.onclick=()=>{setRule(t,rule.plan);redo()};row.append(u)}
   x.oninput=()=>{delete ok.dataset.ok;ok.textContent='儲存調整';msg.textContent=''};
   ok.onclick=()=>{
     const v=num(x.value);if(!(v>0)){msg.textContent='請輸入停損價。';x.focus();return}
@@ -739,23 +793,25 @@ $('p_apply').onclick=()=>{
 };
 $('p_date').value=today();
 
+let calcNote='';
 /* 打字時只更新計算結果，不重畫卡片 */
 function live(){
-  const c=form('c'),R=$('result'),budget=S.capital*S.risk/100;R.textContent='';
-  $('c_how').textContent='算法：每筆交易最多虧本金的 '+S.risk+'%（'+money(S.capital)+' × '+S.risk+'% ＝ '+money(budget)+' 元）。可買股數 ＝ 最大虧損 ÷ 每股停損時的虧損（進場價 − 停損價 ＋ 手續費與稅）。只填一個價格時，用 '+S.cut+'% 停損幅度推算另一個。';
+  const c=form('c'),R=$('result'),code=keyOf(c.sym),cap=S.capital*S.risk/100,used=c.sym?usedRisk(code,''):0,budget=Math.max(0,cap-used);R.textContent='';
+  $('c_how').textContent='算法：同一檔股票打到停損，合計最多虧總本金的 '+S.risk+'%（'+money(S.capital)+' × '+S.risk+'% ＝ '+money(cap)+' 元'+(used?'，這檔已用掉 '+money(used)+' 元，剩 '+money(budget)+' 元':'')+'）。可買股數 ＝ 最大虧損 ÷ 每股停損時的虧損（進場價 − 停損價 ＋ 手續費與稅）。';
   if(c.entry>0&&c.stop>0&&c.stop<c.entry){
-    const q=maxQty(c.entry,c.stop,c.tax),loss=q?riskOf(c.entry,c.stop,q,c.tax):0,use=el('button','帶入交易紀錄'),row=el('div',null,'row');
-    use.onclick=()=>{$('t_sym').value=c.sym;$('t_entry').value=group(c.entry);$('t_qty').value=q?group(q):'';save();openTab(1);openSub(0)};row.append(use);
+    const q=maxQty(c.entry,c.stop,c.tax,budget),loss=q?riskOf(c.entry,c.stop,q,c.tax):0,use=el('button','帶入交易紀錄'),row=el('div',null,'row'),mine=Math.floor(num($('c_qty').value));
+    use.onclick=()=>{$('t_sym').value=c.sym;$('t_entry').value=group(c.entry);$('t_qty').value=mine||q?group(mine||q):'';save();openTab(1);openSub(0)};row.append(use);
     const line=el('div');line.append('進場價 ',el('b',px(c.entry)),'　停損價 ',el('b',px(c.stop)),'（−'+((1-c.stop/c.entry)*100).toFixed(1)+'%）');
     R.append(line,el('div','最多可買','mut'),el('div',money(q)+' 股','big'),
       el('div','約 '+money(Math.floor(q/1000))+' 張又 '+(q%1000)+' 股'),
       el('div','投入金額約 '+money(c.entry*q)+' 元（本金的 '+(c.entry*q/S.capital*100).toFixed(1)+'%）'),
       el('div','停損時虧損約 '+money(loss)+' 元（本金的 '+(loss/S.capital*100).toFixed(2)+'%，含手續費與稅）'));
+    if(mine>q)R.append(el('div','你填的 '+money(mine)+' 股太多，打到停損約虧 '+money(riskOf(c.entry,c.stop,mine,c.tax))+' 元。','warn'));
     if(q)R.append(el('div',money(budget)+' ÷ 每股約 '+p4(Math.round(loss/q*100)/100)+' 元 ≈ '+money(q)+' 股'+(loss<budget*.97&&c.entry*(q+1)>S.capital*.99?'（受本金限制，買不到用滿額度的股數）':''),'mut'));
-    const code=keyOf(c.sym),f=['L','S'].filter(k=>futOf(code,k)).map(k=>{const z=spec(c.sym,k,'209912',c.entry,1),one=-gain({...z,entry:c.entry,qty:1,date:''},c.stop,'');return KN[k].slice(2)+'最多 '+money(Math.floor(budget/one))+' 口（一口約虧 '+money(one)+' 元）'});
+    const f=['L','S'].filter(k=>futOf(code,k)).map(k=>{const z=spec(c.sym,k,'209912',c.entry,1),one=-gain({...z,entry:c.entry,qty:1,date:''},c.stop,'');return KN[k].slice(2)+'最多 '+money(Math.floor(budget/one))+' 口（一口約虧 '+money(one)+' 元）'});
     if(f.length)R.append(el('div','換成股票期貨：'+f.join('，')+'。','mut'));
     R.append(row);
-  }else R.append(el('div',c.entry>0&&c.stop>=c.entry?'停損價要低於進場價。':'輸入進場價或停損價其中一個，按「計算」就會算出另一個和可買股數。','mut'));
+  }else R.append(el('div',c.entry>0&&c.stop>=c.entry?'停損價要低於進場價。':calcNote||'進場價、停損價、股數填任兩個，按「計算」就會算出第三個。','mut'));
   const t=form('t'),q=Math.floor(num($('t_qty').value)),kid=$('t_kind').value,fut=unitOf(kid)==='口',ms=fut?monthsOf(keyOf(t.sym),kid):[],sel=$('t_month');
   $('t_unit').textContent=unitOf(kid)+'數';$('t_mwrap').hidden=!ms.length;
   if([...sel.options].map(o=>o.value).join()!==ms.join()){const old=sel.value||draft.t_month;sel.replaceChildren(...ms.map(x=>new Option(x.slice(0,4)+'/'+x.slice(4),x)));if(ms.includes(old))sel.value=old}
@@ -818,6 +874,20 @@ function tradeForm(p){
   out.onclick=()=>done(sell(p,num(x.value),q.value.trim()?num(q.value):p.qty,dt.value));
   return box;
 }
+/* 修改買進紀錄 */
+function buyForm(x){
+  const t=x.t,box=el('div',null,'edit'),g=el('div',null,'grid'),p=numeric(el('input')),q=numeric(el('input')),dt=el('input'),k=$('t_kind').cloneNode(true),m=el('select'),tag=$('t_tag').cloneNode(true),note=el('textarea'),msg=el('p',null,'neg'),row=el('div',null,'row'),ok=el('button','儲存修改','pri'),no=el('button','取消');
+  const lab=(s,n)=>{const l=el('label',s);l.append(n);return l};[k,tag].forEach(n=>n.removeAttribute('id'));
+  p.value=group(x.price);q.value=group(x.qty);dt.type='date';dt.value=x.date;k.value=kidOf(t);note.rows=2;note.value=x.note||'';msg.setAttribute('role','alert');
+  if(x.tag&&![...tag.options].some(o=>o.value===x.tag))tag.add(new Option(x.tag,x.tag));tag.value=x.tag;
+  const ql=lab('',q),ml=lab('到期月份',m),months=()=>{const fut=unitOf(k.value)==='口',ms=fut?[...new Set([...(isFut(t)&&t.size===k.value?[t.month]:[]),...monthsOf(keyOf(t.sym),k.value)])].sort():[];ql.firstChild.textContent=unitOf(k.value)+'數';ml.hidden=!fut;m.replaceChildren(...ms.map(v=>new Option(v.slice(0,4)+'/'+v.slice(4),v)));if(ms.includes(t.month))m.value=t.month};
+  k.disabled=m.disabled=x.sold;k.onchange=months;ql.prepend('股數');months();
+  g.append(lab('進場價',p),ql,lab('進場日期',dt),lab('類型',k),ml,lab('策略',tag));row.append(ok,no);
+  box.append(g,lab('進場理由',note),el('p',x.sold?'已經賣出過，類型不能改。儲存後會重算均價和損益。':'儲存後會重算停損價，並重新檢查風控規則。','mut'),msg,row);
+  no.onclick=()=>box.remove();
+  ok.onclick=()=>{const e=editBuy(x.lots.find(y=>!y.exit)||x.lots[0],{price:num(p.value),qty:num(q.value),date:dt.value,kid:k.value,month:m.value,tag:tag.value,note:note.value.trim()});if(e)msg.textContent=e;else redo()};
+  return box;
+}
 let sub=0;
 function list(){
   const codes=[...byCode(T)],live=codes.filter(([,l])=>l.some(t=>!t.exit)),over=codes.filter(([,l])=>l.every(t=>t.exit)),find=$('l_find').value.trim().toLowerCase();
@@ -838,7 +908,9 @@ function list(){
       if(x.buy){
         t.append(md(x.date)+(x.t.kind?' '+kindText(x.t):'')+' 買進 ',el('b',p4(x.price)),' × '+qtyText(x.qty,x.t)+(x.tag?'　'+x.tag:''));
         if(x.over){t.append(el('div','進場時超出風控規則：','neg'));x.overWhy.forEach(w=>t.append(el('div','・'+w,'neg')))}if(x.note)t.append(el('div',x.note,'mut'));x.adjs.forEach(a=>t.append(el('div',adjText(a),'mut')));
-        row.append(t);if(!x.sold)row.append(twice('刪除','確定刪除',()=>{T=T.filter(y=>!x.lots.includes(y));redo()}));
+        const bs=el('div'),ed=el('button','修改','small');bs.style.cssText='flex:none;display:flex;gap:6px';bs.append(ed);row.append(t,bs);
+        ed.onclick=()=>{if(row.nextSibling?.className==='edit')row.nextSibling.remove();else row.after(buyForm(x))};
+        if(!x.sold)bs.append(twice('刪除','確定刪除',()=>{rewrite(()=>{T=T.filter(y=>!x.lots.includes(y))});redo()}));
       }else{
         t.append(md(x.date)+(x.t.kind?' '+kindText(x.t):'')+' 賣出 ',el('b',px(x.price)),' × '+qtyText(x.qty,x.t)+'　',el('b',sgn(x.pnl),dir(x.pnl)));
         if(x.followed!=null)t.append(el('div',(x.followed?'照計畫':'未照計畫')+(x.why?'：'+x.why:''),x.followed?'mut':'neg'));else if(x.why)t.append(el('div',x.why,'mut'));
@@ -856,15 +928,15 @@ function openSub(i){sub=i;list()}
 
 function tags(){$('t_tag').replaceChildren(...S.tags.split(/[,，]/).map(x=>x.trim()).filter(Boolean).map(x=>new Option(x,x)))}
 /* 設定欄位下方的說明 */
-const HELP={capital:'計算可買股數、帳戶市值和槓桿的基準。',risk:'一筆交易打到停損，最多虧本金的幾 %。',max:'超過這個檔數再買新股票，會警告。',dd:'看整個帳戶：市值從最高點回落這麼多，就提醒降低部位。',
-  disc:'照你券商的折扣填。',min:'每筆手續費的最低收費。',cut:'看單一筆：買進後跌多少就停損，用來算停損價和可買股數。',rr:'目標價 ＝ 進場價 ＋ 停損距離 × 這個數字。',mas:'收盤跌破這條均線就提醒。新增交易時可以逐筆改。',near:'離停損價或均線剩這麼近，就先提醒。',
+const HELP={capital:'計算可買股數、帳戶市值和槓桿的基準。',risk:'同一檔股票所有部位合計，打到停損最多虧總本金的幾 %。停損價由它算出。',max:'超過這個檔數再買新股票，會警告。',dd:'看整個帳戶：市值從最高點回落這麼多，就提醒降低部位。',
+  disc:'照你券商的折扣填。',min:'每筆手續費的最低收費。',rr:'目標價 ＝ 進場價 ＋ 停損距離 × 這個數字。',mas:'收盤跌破這條均線就提醒。新增交易時可以逐筆改。',near:'離停損價或均線剩這麼近（%），就先提醒。',
   ratioL:'券商借你的比例，其餘是自備款。',ratioO:'上櫃股票通常比上市低。',rate:'用來估計融資利息。',call:'融資股票市值 ÷ 借款，低於這個數字會被追繳。',fL:'買和賣各收一次。',fS:'買和賣各收一次。',first:'沒有獲利中的同檔現貨，就用融資或期貨，會警告。'};
 for(const k in HELP)$('s_'+k).after(el('span',HELP[k],'help'));
 function howText(){
-  const top=S.capital*1.1,one=S.capital*S.risk/100,most=Math.min(S.capital,one/(S.cut/100)),n=Math.ceil(S.dd/S.risk);
-  $('s_how').replaceChildren(...['停損幅度管每一筆：買 100 元的股票，跌 '+S.cut+'% 到 '+px(100-S.cut)+' 元就停損。單筆最多虧 '+money(one)+' 元，所以最多約買 '+money(most)+' 元。',
+  const top=S.capital*1.1,one=S.capital*S.risk/100,e=100,q=1000,a=toTick(e-one/q,false,true),n=Math.ceil(S.dd/S.risk);
+  $('s_how').replaceChildren(...['單檔虧損上限管一檔股票：現貨、融資、期貨全部加起來，打到停損最多虧 '+money(one)+' 元。停損價由進場價和股數算出，買越多停損就越近。'+(a>0?'例如 100 元買 1,000 股，停損價約在 '+px(a)+' 元附近（未計費用）。':''),
     '回撤警戒管整個帳戶：如果帳戶最高到過 '+money(top)+' 元，跌到 '+money(top*(1-S.dd/100))+' 元就會提醒。它從最高點算，所以賺了又吐回去也會提醒。',
-    '照目前設定，大約連續 '+n+' 筆都停損，就會碰到回撤警戒，這時應該先縮小部位。','停損幅度設得小，可以買比較多股，但容易被正常波動掃出場；設得大則相反。'].map(x=>el('p',x,'mut')));
+    '照目前設定，大約連續 '+n+' 檔都停損，就會碰到回撤警戒，這時應該先縮小部位。'].map(x=>el('p',x,'mut')));
 }
 let unsaved=false;
 function fill(){howText();if(!unsaved)for(const k in S)$('s_'+k).value=$('s_'+k).className==='num'?group(S[k]):S[k];tags();DRAFT.forEach(i=>{const n=$(i);if(draft[i])n.value=n.className==='num'?group(draft[i]):draft[i];else if(n.tagName==='SELECT')n.selectedIndex=0;else n.value=''});if(!draft.t_ma)$('t_ma').value=S.mas;if(!$('t_date').value)$('t_date').value=today()}
@@ -875,22 +947,30 @@ function hideAlerts(){const b=$('stockalerts');if(b)b.hidden=!$('hold').hidden}
   b.onclick=()=>{document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==id);[...$('nav').children].forEach(n=>n.className=n===b?'on':'');hideAlerts()};
   $('nav').append(b);
 });
-/* 部位計算：只填一個價格時，用預設停損幅度算出另一個。draft.auto 記住哪一格是算出來的 */
-for(const [i,other] of [['c_entry','c_stop'],['c_stop','c_entry']])$(i).addEventListener('input',()=>{if(draft.auto===other)$(other).value='';draft.auto=''});
+/* 部位計算：三格填兩格，算出第三格。draft.auto 記住哪一格是算出來的 */
+const CALC=['c_entry','c_stop','c_qty'];
+CALC.forEach(i=>$(i).addEventListener('input',()=>{calcNote='';if(draft.auto&&draft.auto!==i)$(draft.auto).value='';draft.auto=''}));
 $('c_go').onclick=()=>{
-  const c=form('c'),k=1-S.cut/100;
-  if(c.entry&&!c.stop){$('c_stop').value=group(toTick(c.entry*k,isEtf(c.sym),true));draft.auto='c_stop'}
-  else if(c.stop&&!c.entry){$('c_entry').value=group(toTick(c.stop/k,isEtf(c.sym),false));draft.auto='c_entry'}
-  save();live();if(!c.entry&&!c.stop)$('c_entry').focus();
+  const c=form('c'),q=Math.floor(num($('c_qty').value)),etf=isEtf(c.sym),budget=Math.max(0,S.capital*S.risk/100-(c.sym?usedRisk(keyOf(c.sym),''):0));calcNote='';
+  const set=(i,v)=>{$(i).value=group(v);draft.auto=i};
+  if(c.entry&&c.stop){if(c.stop<c.entry&&(!q||draft.auto==='c_qty'))set('c_qty',maxQty(c.entry,c.stop,c.tax,budget))}
+  else if(c.entry&&q){
+    if(riskOf(c.entry,0,q,c.tax)<=budget)calcNote='這個部位全部虧光也不到 '+money(budget)+' 元，不需要停損價。';
+    else{let lo=0,hi=c.entry;for(let i=0;i<60;i++){const m=(lo+hi)/2;riskOf(c.entry,m,q,c.tax)>budget?lo=m:hi=m}const v=toTick(hi,etf,true);v<c.entry?set('c_stop',v):calcNote='股數太多，光是手續費和稅就超過上限，請減少股數。'}
+  }else if(c.stop&&q){
+    if(riskOf(c.stop,c.stop,q,c.tax)>budget)calcNote='股數太多，光是手續費和稅就超過上限，請減少股數。';
+    else{let lo=c.stop,hi=c.stop+budget/q+1;for(let i=0;i<60;i++){const m=(lo+hi)/2;riskOf(m,c.stop,q,c.tax)>budget?hi=m:lo=m}const v=toTick(lo,etf,false);v>c.stop?set('c_entry',v):calcNote='股數太多，進場價和停損價之間沒有空間，請減少股數。'}
+  }else calcNote='請再填一格：進場價、停損價、股數要有兩個。';
+  save();live();
 };
-['c_sym','c_entry','c_stop'].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('c_go').click()}));
+['c_sym',...CALC].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('c_go').click()}));
 DRAFT.forEach(i=>$(i).addEventListener('input',()=>{save();live()}));
 ['c_sym','t_sym'].forEach(i=>$(i).addEventListener('change',e=>{e.target.value=resolveSym(e.target.value);save();live()}));
 Object.keys(S).forEach(k=>$('s_'+k).addEventListener('input',()=>{unsaved=true;$('s_msg').textContent='有變更還沒儲存。'}));
 $('s_save').onclick=()=>{
-  const rule={capital:[v=>v>0,'總本金要大於 0。'],risk:[v=>v>0&&v<=100,'單筆風險上限要在 0 到 100 之間。'],max:[v=>v>=1&&Number.isInteger(v),'持股檔數上限要是 1 以上的整數。'],
+  const rule={capital:[v=>v>0,'總本金要大於 0。'],risk:[v=>v>0&&v<=100,'單檔虧損上限要在 0 到 100 之間。'],max:[v=>v>=1&&Number.isInteger(v),'持股檔數上限要是 1 以上的整數。'],
     dd:[v=>v>0&&v<=100,'回撤警戒要在 0 到 100 之間。'],disc:[v=>v>=0&&v<=10,'手續費折數要在 0 到 10 之間。'],min:[v=>v>=0,'最低手續費不能是負數。'],
-    near:[v=>v>=0&&v<100,'預先提醒的距離要在 0 到 100 之間。'],cut:[v=>v>0&&v<100,'預設停損幅度要在 0 到 100 之間。'],rr:[v=>v>0&&v<=100,'目標盈虧比要大於 0。'],ratioL:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],ratioO:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],
+    near:[v=>v>=0&&v<100,'預先提醒的距離要在 0 到 100 之間。'],rr:[v=>v>0&&v<=100,'目標盈虧比要大於 0。'],ratioL:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],ratioO:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],
     rate:[v=>v>=0&&v<=30,'融資年利率要在 0 到 30 之間。'],call:[v=>v>=100&&v<=200,'追繳門檻要在 100 到 200 之間。'],fL:[v=>v>=0,'手續費不能是負數。'],fS:[v=>v>=0,'手續費不能是負數。']};
   for(const k in rule){const n=$('s_'+k);if(n.value.trim()===''||!rule[k][0](k==='capital'||k==='min'?num(n.value):+n.value)){$('s_msg').textContent=rule[k][1];n.focus();return}}
   const mas=S.mas,diff=num($('s_capital').value)-S.capital;
@@ -944,7 +1024,7 @@ window.App={payload,validData,keyFor,openTab,get uid(){return uid},get trades(){
   replace(d){setData(d,true);refresh();save()},
   use(u){uid=u;KEY=keyFor(u);readStore();unsaved=false;PX.at=0;refresh()},
   /* 使用者自己輸入的部分；自動更新的價格不算修改 */
-  mine:()=>JSON.stringify([S,T.map(({price,pdate,...t})=>t)]),
+  mine(d){const x=d||{S,T};return JSON.stringify([Object.keys(DEF).map(k=>x.S?.[k]??DEF[k]),x.T.map(({price,pdate,...t})=>t)])},
   prices:()=>updatePrices(),
   guest(){try{const d=JSON.parse(localStorage.getItem(BASE));return validData(d)&&d.T.length?d:null}catch(e){return null}},
   absorb(g){
