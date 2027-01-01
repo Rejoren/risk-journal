@@ -54,14 +54,18 @@ details>summary{cursor:pointer;padding:6px 0}#alerts details{background:var(--ba
 <section id="calc">
 <div class="card"><h2>部位計算</h2>
 <div class="grid">
-<label>股票代號或名稱（選填）<input id="c_sym" autocomplete="off"></label>
-<label>進場價<input id="c_entry" class="num"></label>
+<label>股票代號或名稱<input id="c_sym" autocomplete="off" placeholder="填了才會有期貨建議"></label>
+<label>買進價格<input id="c_entry" class="num"></label>
+</div></div>
+<div id="c_plan"></div>
+<details class="card"><summary>自己試算（指定停損價或股數）</summary>
+<div class="grid">
 <label>停損價<input id="c_stop" class="num"></label>
 <label>股數<input id="c_qty" class="num"></label>
 </div>
-<div class="row"><button class="pri" id="c_go">計算</button></div>
-<p class="mut" id="c_how"></p></div>
-<div class="card" id="result"></div>
+<div class="row"><button id="c_go">計算</button></div>
+<p class="mut" id="c_how"></p>
+<div id="result"></div></details>
 </section>
 
 <section id="log" hidden>
@@ -120,6 +124,7 @@ details>summary{cursor:pointer;padding:6px 0}#alerts details{background:var(--ba
 <div class="card"><h2>風控設定</h2><div class="grid">
 <label>總本金（元）<input id="s_capital" class="num"></label>
 <label>單檔虧損上限（總本金的 %）<input id="s_risk" type="number" step="0.1"></label>
+<label>第一筆部位（總本金的 %）<input id="s_lot1" type="number" step="1"></label>
 <label>持股檔數上限<input id="s_max" type="number"></label>
 <label>回撤警戒（%）<input id="s_dd" type="number" step="0.5"></label>
 <label>手續費折數（6 折填 6，無折扣填 10）<input id="s_disc" type="number" step="0.1"></label>
@@ -160,7 +165,7 @@ let uid='';try{uid=JSON.parse(localStorage.getItem(USER))?.uid||''}catch(e){}
 const keyFor=u=>u?BASE+':'+u:BASE;
 let KEY=keyFor(uid);
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2,rr:2,ratioL:60,ratioO:50,rate:6.5,call:120,fL:50,fS:20,first:'1'};
+const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2,rr:2,lot1:20,ratioL:60,ratioO:50,rate:6.5,call:120,fL:50,fS:20,first:'1'};
 let S,T,E,H,A,C,K,draft,canSave=true;
 function readStore(){
   S={...DEF};T=[];E={};H={};A={};C=[];K={};draft={};
@@ -793,6 +798,39 @@ $('p_apply').onclick=()=>{
 };
 $('p_date').value=today();
 
+/* 第一筆建議：同一檔總部位（融資算市值、期貨算合約總值）約總本金的 S.lot1%，停損守住單檔虧損上限。
+   零股可以買到剛好；整張和整口取最接近的數量，最多超過目標一成 */
+function firstLot(sym,price){
+  const code=keyOf(sym),goal=S.capital*S.lot1/100,held=sym?positions().filter(p=>p.key===code).reduce((a,p)=>a+(p.price||p.entry)*units(p),0):0,room=goal-held;
+  const row=(kid,step,month='')=>{
+    const size=price*step,near=Math.round(room/size),whole=near*size<=room+goal*.1?near:near-1,n=kid==='cash'?Math.floor(room/price):Math.max(0,whole)*(kid==='margin'?1000:1);
+    if(n<1)return {kid,month,why:held&&size<=goal*1.1?'這檔已有 '+money(held)+' 元，剩下的額度不夠一'+(kid==='margin'?'張':unitOf(kid)):'一'+(kid==='margin'?'張':unitOf(kid))+'就要 '+money(size)+' 元，占總本金 '+(size/S.capital*100).toFixed(1)+'%，超過上限'};
+    const a=autoStop(sym,price,n,kid,month);if(a.bad)return {kid,month,why:a.bad};
+    return {kid,month,n,a,worth:price*n*(a.z.mult||1)};
+  };
+  const out=[row('cash',1),row('margin',1000)];
+  if(sym)for(const k of ['S','L']){const m=monthsOf(code,k)[0];if(m)out.push(row(k,(isEtf(sym)?{L:10000,S:1000}:{L:2000,S:100})[k],m))}
+  return {goal,held,room,out};
+}
+function planCard(){
+  const c=form('c'),box=$('c_plan');if(!(c.entry>0)){box.replaceChildren(el('div','輸入買進價格，就會建議第一筆可以買多少、停損設在哪裡。第一筆約總本金的 '+S.lot1+'%（'+money(S.capital*S.lot1/100)+' 元），打到停損最多虧 '+S.risk+'%（'+money(S.capital*S.risk/100)+' 元）。','card mut'));return}
+  const f=firstLot(c.sym,c.entry),d=el('div',null,'card'),free=account().cash;
+  d.append(el('h2','第一筆建議'),el('div','目標部位 '+money(f.goal)+' 元（總本金的 '+S.lot1+'%）'+(f.held?'，這檔已有 '+money(f.held)+' 元，還可以買 '+money(Math.max(0,f.room))+' 元':'')+'。停損金額上限 '+money(S.capital*S.risk/100)+' 元。','mut'));
+  f.out.forEach(x=>{
+    const w=el('div');w.style.cssText='border-top:1px solid var(--line);padding:10px 0;margin-top:10px';const h=el('div',null,'head');h.append(el('b',KN[x.kid]+(x.month?' '+x.month.slice(0,4)+'/'+x.month.slice(4):'')));w.append(h);d.append(w);
+    if(!x.n){w.append(el('div','不建議：'+x.why+'。','mut'));return}
+    const {a}=x,b=el('b',money(x.n)+' '+unitOf(x.kid)),m=el('div',null,'mini'),use=el('button','帶入交易紀錄','small');b.style.cssText='color:var(--ac);font-size:22px';h.append(b);
+    m.append(kv('停損價',stopText(a.stop)),kv('停損金額',money(Math.max(0,a.loss))),kv('部位',money(x.worth)),kv('占總本金',(x.worth/S.capital*100).toFixed(1)+'%'));
+    w.append(m,el('div',(x.kid==='cash'?(x.n>=1000?'約 '+Math.floor(x.n/1000)+' 張又 '+(x.n%1000)+' 股。':''):x.kid==='margin'?'自備款 '+money(a.need)+' 元，融資 '+money(a.z.loan)+' 元。':'原始保證金約 '+money(a.need)+' 元，每口 '+money(a.z.mult)+' 股。')
+      +(noStop(a.stop)?'':'跌 '+((1-a.stop/a.avg)*100).toFixed(1)+'% 停損。')+(a.by==='full'?'這檔的虧損額度已經用完。':'')+(a.pos?'停損價以加碼後的均價計算。':''),'mut'));
+    if(a.need>free)w.append(el('div','可用現金只有 '+money(free)+' 元，不夠買這個數量。','neg'));
+    if(x.kid!=='cash'&&S.first==='1'&&!f.held)w.append(el('div','依你的規則，第一筆先用現貨，獲利後才上槓桿。','mut'));
+    use.onclick=()=>{$('t_sym').value=c.sym;$('t_entry').value=group(c.entry);$('t_qty').value=group(x.n);$('t_kind').value=x.kid;live();if(x.month)$('t_month').value=x.month;save();live();openTab(1);openSub(0);scrollTo(0,0)};
+    w.append(use);
+  });
+  if(!c.sym)d.append(el('p','填入股票代號，會一併列出期貨大小口的建議。','mut'));
+  box.replaceChildren(d);
+}
 let calcNote='';
 /* 打字時只更新計算結果，不重畫卡片 */
 function live(){
@@ -811,7 +849,8 @@ function live(){
     const f=['L','S'].filter(k=>futOf(code,k)).map(k=>{const z=spec(c.sym,k,'209912',c.entry,1),one=-gain({...z,entry:c.entry,qty:1,date:''},c.stop,'');return KN[k].slice(2)+'最多 '+money(Math.floor(budget/one))+' 口（一口約虧 '+money(one)+' 元）'});
     if(f.length)R.append(el('div','換成股票期貨：'+f.join('，')+'。','mut'));
     R.append(row);
-  }else R.append(el('div',c.entry>0&&c.stop>=c.entry?'停損價要低於進場價。':calcNote||'進場價、停損價、股數填任兩個，按「計算」就會算出第三個。','mut'));
+  }else R.append(el('div',c.entry>0&&c.stop>=c.entry?'停損價要低於進場價。':calcNote||'上面的買進價、停損價、股數填任兩個，按「計算」就會算出第三個。','mut'));
+  planCard();
   const t=form('t'),q=Math.floor(num($('t_qty').value)),kid=$('t_kind').value,fut=unitOf(kid)==='口',ms=fut?monthsOf(keyOf(t.sym),kid):[],sel=$('t_month');
   $('t_unit').textContent=unitOf(kid)+'數';$('t_mwrap').hidden=!ms.length;
   if([...sel.options].map(o=>o.value).join()!==ms.join()){const old=sel.value||draft.t_month;sel.replaceChildren(...ms.map(x=>new Option(x.slice(0,4)+'/'+x.slice(4),x)));if(ms.includes(old))sel.value=old}
@@ -928,7 +967,7 @@ function openSub(i){sub=i;list()}
 
 function tags(){$('t_tag').replaceChildren(...S.tags.split(/[,，]/).map(x=>x.trim()).filter(Boolean).map(x=>new Option(x,x)))}
 /* 設定欄位下方的說明 */
-const HELP={capital:'計算可買股數、帳戶市值和槓桿的基準。',risk:'同一檔股票所有部位合計，打到停損最多虧總本金的幾 %。停損價由它算出。',max:'超過這個檔數再買新股票，會警告。',dd:'看整個帳戶：市值從最高點回落這麼多，就提醒降低部位。',
+const HELP={capital:'計算可買股數、帳戶市值和槓桿的基準。',risk:'同一檔股票所有部位合計，打到停損最多虧總本金的幾 %。停損價由它算出。',lot1:'部位計算建議第一筆買到這個比例。融資用市值、期貨用合約總值計算，同一檔合計不超過它。',max:'超過這個檔數再買新股票，會警告。',dd:'看整個帳戶：市值從最高點回落這麼多，就提醒降低部位。',
   disc:'照你券商的折扣填。',min:'每筆手續費的最低收費。',rr:'目標價 ＝ 進場價 ＋ 停損距離 × 這個數字。',mas:'收盤跌破這條均線就提醒。新增交易時可以逐筆改。',near:'離停損價或均線剩這麼近（%），就先提醒。',
   ratioL:'券商借你的比例，其餘是自備款。',ratioO:'上櫃股票通常比上市低。',rate:'用來估計融資利息。',call:'融資股票市值 ÷ 借款，低於這個數字會被追繳。',fL:'買和賣各收一次。',fS:'買和賣各收一次。',first:'沒有獲利中的同檔現貨，就用融資或期貨，會警告。'};
 for(const k in HELP)$('s_'+k).after(el('span',HELP[k],'help'));
@@ -960,7 +999,7 @@ $('c_go').onclick=()=>{
   }else if(c.stop&&q){
     if(riskOf(c.stop,c.stop,q,c.tax)>budget)calcNote='股數太多，光是手續費和稅就超過上限，請減少股數。';
     else{let lo=c.stop,hi=c.stop+budget/q+1;for(let i=0;i<60;i++){const m=(lo+hi)/2;riskOf(m,c.stop,q,c.tax)>budget?hi=m:lo=m}const v=toTick(lo,etf,false);v>c.stop?set('c_entry',v):calcNote='股數太多，進場價和停損價之間沒有空間，請減少股數。'}
-  }else calcNote='請再填一格：進場價、停損價、股數要有兩個。';
+  }else calcNote='請再填一格：買進價、停損價、股數要有兩個。';
   save();live();
 };
 ['c_sym',...CALC].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('c_go').click()}));
@@ -970,7 +1009,7 @@ Object.keys(S).forEach(k=>$('s_'+k).addEventListener('input',()=>{unsaved=true;$
 $('s_save').onclick=()=>{
   const rule={capital:[v=>v>0,'總本金要大於 0。'],risk:[v=>v>0&&v<=100,'單檔虧損上限要在 0 到 100 之間。'],max:[v=>v>=1&&Number.isInteger(v),'持股檔數上限要是 1 以上的整數。'],
     dd:[v=>v>0&&v<=100,'回撤警戒要在 0 到 100 之間。'],disc:[v=>v>=0&&v<=10,'手續費折數要在 0 到 10 之間。'],min:[v=>v>=0,'最低手續費不能是負數。'],
-    near:[v=>v>=0&&v<100,'預先提醒的距離要在 0 到 100 之間。'],rr:[v=>v>0&&v<=100,'目標盈虧比要大於 0。'],ratioL:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],ratioO:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],
+    near:[v=>v>=0&&v<100,'預先提醒的距離要在 0 到 100 之間。'],rr:[v=>v>0&&v<=100,'目標盈虧比要大於 0。'],lot1:[v=>v>0&&v<=100,'第一筆部位要在 0 到 100 之間。'],ratioL:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],ratioO:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],
     rate:[v=>v>=0&&v<=30,'融資年利率要在 0 到 30 之間。'],call:[v=>v>=100&&v<=200,'追繳門檻要在 100 到 200 之間。'],fL:[v=>v>=0,'手續費不能是負數。'],fS:[v=>v>=0,'手續費不能是負數。']};
   for(const k in rule){const n=$('s_'+k);if(n.value.trim()===''||!rule[k][0](k==='capital'||k==='min'?num(n.value):+n.value)){$('s_msg').textContent=rule[k][1];n.focus();return}}
   const mas=S.mas,diff=num($('s_capital').value)-S.capital;
