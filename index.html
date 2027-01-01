@@ -44,20 +44,22 @@ input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(-
 <section id="calc">
 <div class="card"><h2>部位計算</h2>
 <div class="grid">
-<label>股票代號或名稱<input id="c_sym"></label>
-<label>進場價<input id="c_entry" type="number" step="any" inputmode="decimal"></label>
-<label>停損價<input id="c_stop" type="number" step="any" inputmode="decimal"></label>
-<label>商品<select id="c_type"><option value="0.3">股票（稅 0.3%）</option><option value="0.1">股票型 ETF（稅 0.1%）</option></select></label>
-</div></div>
+<label>股票代號或名稱（選填）<input id="c_sym" autocomplete="off"></label>
+<label>進場價<input id="c_entry" class="num"></label>
+<label>停損價<input id="c_stop" class="num"></label>
+</div>
+<div class="row"><button class="pri" id="c_go">計算</button></div></div>
 <div class="card" id="result"></div>
 </section>
 
 <section id="log" hidden>
 <div class="card"><h2>新增交易</h2>
-<p class="mut">代號、價格、商品類別沿用「部位計算」的輸入。</p>
 <div class="grid">
+<label>股票代號或名稱<input id="t_sym" autocomplete="off" placeholder="2330 或 台積電"></label>
+<label>進場價<input id="t_entry" class="num"></label>
+<label>停損價<input id="t_stop" class="num"></label>
 <label>進場日期<input id="t_date" type="date"></label>
-<label>股數<input id="t_qty" type="number" min="1" step="1" inputmode="numeric"></label>
+<label>股數<input id="t_qty" class="num"></label>
 <label>策略<select id="t_tag"></select></label>
 <label>均線停損提醒<select id="t_ma"><option value="0">不使用</option><option value="10">10 日線</option><option value="20">20 日線</option><option value="60">60 日線</option><option value="10,60">10、60 日線</option><option value="20,60">20、60 日線</option><option value="10,20,60">10、20、60 日線</option></select></label>
 </div>
@@ -75,8 +77,10 @@ input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(-
 
 <section id="hold" hidden>
 <div class="card"><div class="grid" id="h_sum"></div></div>
+<div class="card"><div>收盤價自動更新<div id="x_msg" class="mut" role="status"></div></div><div class="row"><button id="x_go">立即更新</button></div></div>
 <div id="h_list"></div>
-<div class="card"><h2>更新收盤價</h2>
+<details class="card"><summary>手動匯入或修改價格</summary>
+<p class="mut">平常不需要用到。自動更新找不到的股票，才需要在這裡處理。</p>
 <label>匯入行情 CSV，可一次選多個檔案<input id="p_file" type="file" accept=".csv,.txt" multiple></label>
 <p class="mut">支援證交所、櫃買的「每日收盤行情」和「個股日成交資訊」，日期會從檔案讀取。第一次算 60 日線，請匯入該股最近 4 個月的個股日成交資訊；之後每天匯入一次每日收盤行情即可。</p>
 <p class="mut">要讓均線還原除權息，請一併匯入證交所「除權除息計算結果表」或櫃買的除權息表（日期選最近 4 個月）。減資、變更面額、ETF 分割的「恢復買賣參考價」表也可以匯入，匯入後持股會提示調整股數與成本。這些表涵蓋全市場，不限持股。</p>
@@ -85,7 +89,7 @@ input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(-
 </div>
 <label>或貼上價格，每行一檔：代號 價格<textarea id="p_paste" rows="3" placeholder="2330 1000"></textarea></label>
 <div class="row"><button class="pri" id="p_apply">套用貼上的價格</button></div>
-<p id="p_msg" class="mut" role="status"></p></div>
+<p id="p_msg" class="mut" role="status"></p></details>
 </section>
 
 <section id="dash" hidden>
@@ -95,16 +99,19 @@ input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(-
 
 <section id="set" hidden>
 <div class="card"><h2>風控設定</h2><div class="grid">
-<label>總本金（元）<input id="s_capital" type="number"></label>
+<label>總本金（元）<input id="s_capital" class="num"></label>
 <label>單筆風險上限（%）<input id="s_risk" type="number" step="0.1"></label>
 <label>持股檔數上限<input id="s_max" type="number"></label>
 <label>回撤警戒（%）<input id="s_dd" type="number" step="0.5"></label>
 <label>手續費折數（6 折填 6，無折扣填 10）<input id="s_disc" type="number" step="0.1"></label>
-<label>最低手續費（元）<input id="s_min" type="number"></label>
+<label>最低手續費（元）<input id="s_min" class="num"></label>
+<label>預設停損幅度（%，部位計算用）<input id="s_cut" type="number" step="0.5"></label>
 <label>預設均線停損提醒<select id="s_mas"><option value="0">不使用</option><option value="10">10 日線</option><option value="20">20 日線</option><option value="60">60 日線</option><option value="10,60">10、60 日線</option><option value="20,60">20、60 日線</option><option value="10,20,60">10、20、60 日線</option></select></label>
 <label>距停損多近時預先提醒（%）<input id="s_near" type="number" step="0.5"></label>
 </div>
-<label>策略標籤（用逗號分隔）<input id="s_tags"></label></div>
+<label>策略標籤（用逗號分隔）<input id="s_tags"></label>
+<div class="row"><button class="pri" id="s_save">儲存設定</button></div>
+<p id="s_msg" class="mut" role="status"></p></div>
 <div class="card" id="install" hidden><h2>安裝到手機或電腦</h2>
 <p class="mut" id="i_text"></p>
 <div class="row"><button class="pri" id="i_btn" hidden>安裝</button></div></div>
@@ -114,7 +121,7 @@ input,select,textarea{width:100%;font:inherit;padding:8px;border:1px solid var(-
 <div class="row"><button id="copy">複製備份</button><button id="restore">用上面的文字還原</button></div>
 <p id="msg" class="mut"></p></div>
 </section>
-<p class="mut">僅供紀錄與計算，不構成投資建議。限現股做多；未計跳空、滑價與流動性風險。停損提醒依你匯入的價格計算，開啟本頁時才會更新，不是即時通知。費用請以券商實際收取為準。</p>
+<p class="mut">僅供紀錄與計算，不構成投資建議。限現股做多；未計跳空、滑價與流動性風險。停損提醒依每日收盤價計算，收盤後才更新，不是即時通知。費用請以券商實際收取為準。</p>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -124,7 +131,7 @@ let uid='';try{uid=JSON.parse(localStorage.getItem(USER))?.uid||''}catch(e){}
 const keyFor=u=>u?BASE+':'+u:BASE;
 let KEY=keyFor(uid);
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2};
+const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2,cut:5};
 let S,T,E,H,A,C,K,draft,canSave=true;
 function readStore(){
   S={...DEF};T=[];E={};H={};A={};C=[];K={};draft={};
@@ -132,7 +139,7 @@ function readStore(){
 }
 readStore();
 const payload=()=>({S,T,E,H,A,C,K});
-const DRAFT=['c_sym','c_entry','c_stop','c_type','t_date','t_qty','t_tag','t_ma','t_note'];
+const DRAFT=['c_sym','c_entry','c_stop','t_sym','t_entry','t_stop','t_date','t_qty','t_tag','t_ma','t_note'];
 function save(){DRAFT.forEach(i=>draft[i]=$(i).value);try{localStorage.setItem(KEY,JSON.stringify({...payload(),draft}));canSave=true}catch(e){canSave=false}window.onAppSave?.()}
 
 const fee=v=>v?Math.max(S.min,Math.floor(v*0.001425*S.disc/10)):0;
@@ -144,9 +151,30 @@ function maxQty(e,s,tax){
   while(lo<hi){const m=Math.ceil((lo+hi)/2);(riskOf(e,s,m,tax)<=budget&&e*m+fee(e*m)<=S.capital)?lo=m:hi=m-1}
   return lo;
 }
+/* 數字輸入框：顯示千分位，讀值用 num() */
+const num=v=>+String(v).normalize('NFKC').replace(/,/g,'')||0;
+const group=v=>{const [i,...d]=String(v??'').normalize('NFKC').replace(/[^\d.]/g,'').split('.');return i.replace(/^0+(?=\d)/,'').replace(/\B(?=(\d{3})+$)/g,',')+(d.length?'.'+d.join(''):'')};
+function numeric(n){
+  n.type='text';n.inputMode='decimal';n.autocomplete='off';
+  n.addEventListener('input',e=>{
+    if(e.isComposing)return;
+    const right=n.value.length-n.selectionEnd;n.value=group(n.value);
+    let p=Math.max(0,n.value.length-right);if(e.inputType==='deleteContentBackward'&&n.value[p-1]===',')p--;
+    n.setSelectionRange(p,p);
+  });
+  return n;
+}
+document.querySelectorAll('.num').forEach(numeric);
 const money=n=>Math.round(n).toLocaleString('zh-TW');
 function el(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n}
-const cur=()=>({sym:$('c_sym').value.trim(),entry:+$('c_entry').value,stop:+$('c_stop').value,tax:+$('c_type').value,qty:Math.floor(+$('t_qty').value)});
+/* 00 開頭是 ETF：證交稅 0.1%，升降單位也不同 */
+const isEtf=s=>/^00/.test(s.trim()),taxOf=s=>isEtf(s)?.1:.3;
+const form=p=>{const sym=$(p+'_sym').value.trim();return {sym,entry:num($(p+'_entry').value),stop:num($(p+'_stop').value),tax:taxOf(sym)}};
+const cur=()=>({...form('t'),qty:Math.floor(num($('t_qty').value))});
+function toTick(v,etf,up){
+  const t=etf?(v<50?.01:.05):v<10?.01:v<50?.05:v<100?.1:v<500?.5:v<1000?1:5;
+  return +((up?Math.ceil(v/t-1e-9):Math.floor(v/t+1e-9))*t).toFixed(2);
+}
 
 function stats(){
   const closed=T.filter(t=>t.exit).sort((a,b)=>a.exitDate.localeCompare(b.exitDate));
@@ -163,9 +191,9 @@ function stats(){
 }
 
 function warnings(){
-  const c=cur(),w=[],open=T.filter(t=>!t.exit),same=open.filter(t=>t.sym===c.sym&&c.sym);
+  const c=cur(),w=[],open=T.filter(t=>!t.exit),same=open.filter(t=>c.sym&&keyOf(t.sym)===keyOf(c.sym));
   if(same.some(t=>c.entry>0&&c.entry<t.entry))w.push('這檔已有持股，目前價格低於原進場價：這是虧損加碼。');
-  if(!same.length&&new Set(open.map(t=>t.sym)).size>=S.max)w.push('持股檔數已達上限 '+S.max+' 檔。');
+  if(!same.length&&new Set(open.map(t=>keyOf(t.sym))).size>=S.max)w.push('持股檔數已達上限 '+S.max+' 檔。');
   if(c.qty>0&&c.stop>0&&c.stop<c.entry){
     const r=riskOf(c.entry,c.stop,c.qty,c.tax)+same.reduce((a,t)=>a+Math.max(0,riskOf(t.entry,t.stop,t.qty,t.tax)),0);
     if(r>S.capital*S.risk/100)w.push('這檔合計停損虧損約 '+money(r)+' 元，超過上限 '+money(S.capital*S.risk/100)+' 元。');
@@ -174,6 +202,7 @@ function warnings(){
 }
 
 const openT=()=>T.filter(t=>!t.exit);
+const PX={latest:'',names:{},ver:'',at:0,codes:'',busy:null,again:false};
 
 /* 收盤歷史 H：{代號: {日期: [收盤, 最低或 null, 標記]}}，標記 1 是證交所的 X（除權息，或前一天沒成交），2 是櫃買的除權息，只留持股與輸入中的那一檔
    還原係數 A：{代號: {除權息日: 參考價 ÷ 前收盤}}，全市場，留 250 天
@@ -186,7 +215,7 @@ const parseMa=v=>String(v).split(',').map(Number).filter(n=>[10,20,60].includes(
 const maOf=t=>t.ma||parseMa(S.mas);
 const datesOf=t=>Object.keys(H[keyOf(t.sym)]||{}).sort();
 const md=d=>+d.slice(5,7)+'/'+ +d.slice(8);
-const px=v=>String(Math.round(v*100)/100);
+const px=v=>(+v).toLocaleString('zh-TW',{maximumFractionDigits:2});
 
 /* 把 day 當天的價格換算成 last 當天的基準 */
 const factor=(k,day,last)=>Object.entries(A[k]||{}).reduce((f,[d,v])=>d>day&&d<=last?f*v:f,1);
@@ -208,7 +237,7 @@ function maInfo(t,n){
   return {n,v,days,capped:days>0&&L-1-days<n-1,date:ds[L-1],gap:(c[L-1]/v-1)*100,missing:Math.max(0,weekdays-n),jump,exs,todo};
 }
 const KIND={loss:'減資（彌補虧損）',cash:'減資（退還股款）',par:'分割或變更面額'};
-const p4=v=>String(Math.round(v*1e4)/1e4);
+const p4=v=>(+v).toLocaleString('zh-TW',{maximumFractionDigits:4});
 /* 進場後發生、還沒調整股數的減資或分割。A 裡變動超出一般除權息範圍的也算 */
 function pending(t){
   const k=keyOf(t.sym),a=A[k]||{};
@@ -286,11 +315,11 @@ function holdings(){
     st('占本金',(value/S.capital*100).toFixed(1)+'%'),st('持股檔數',new Set(o.map(t=>t.sym)).size+' / '+S.max));
   if(!o.length){$('h_list').replaceChildren(el('div','目前沒有持股。到「交易紀錄」記錄一筆，就會出現在這裡。','card mut'));return}
   $('h_list').replaceChildren(...o.map(t=>{
-    const d=el('div',null,'card'),k=check(t);d.append(el('b',t.sym+'　'+money(t.qty)+' 股'),el('div','成本 '+p4(t.entry)+'／停損 '+t.stop));
-    if(k.pend.length)d.append(el('div','收盤 '+t.price+'（'+t.pdate+'）　調整股數與成本後才計算損益','mut'));
+    const d=el('div',null,'card'),k=check(t);d.append(el('b',t.sym+'　'+money(t.qty)+' 股'),el('div','成本 '+p4(t.entry)+'／停損 '+px(t.stop)));
+    if(k.pend.length)d.append(el('div','收盤 '+px(t.price)+'（'+t.pdate+'）　調整股數與成本後才計算損益','mut'));
     else if(t.price>0){
       const p=net(t.entry,t.price,t.qty,t.tax),pct=(t.price/t.entry-1)*100;
-      d.append(el('div','收盤 '+t.price+'（'+t.pdate+'）　'+(pct>=0?'+':'')+pct.toFixed(2)+'%'),
+      d.append(el('div','收盤 '+px(t.price)+'（'+t.pdate+'）　'+(pct>=0?'+':'')+pct.toFixed(2)+'%'),
         el('div','未實現損益 '+money(p)+' 元（含估計賣出費用）',p<0?'neg':''));
       if(t.price>t.stop)d.append(el('div','距停損價還有 '+((1-t.stop/t.price)*100).toFixed(1)+'%','mut'));
       if(pct<=-5&&t.price>t.stop)k.near.push('虧損超過 5%，檢查停損規則');
@@ -312,12 +341,12 @@ function holdings(){
 }
 function editStop(t){
   const box=el('details'),g=el('div',null,'grid'),a=el('label','停損價'),x=el('input'),b=el('label','均線停損提醒'),m=$('t_ma').cloneNode(true),ok=el('button','儲存調整'),msg=el('p',null,'mut');
-  x.type='number';x.step='any';x.inputMode='decimal';x.value=t.stop;m.removeAttribute('id');m.value=maOf(t).join(',')||'0';
+  numeric(x);x.value=group(t.stop);m.removeAttribute('id');m.value=maOf(t).join(',')||'0';
   a.append(x);b.append(m);g.append(a,b);msg.setAttribute('role','status');
   const row=el('div',null,'row');row.append(ok);box.append(el('summary','調整停損'),g,row,msg);
   x.oninput=()=>{delete ok.dataset.ok;ok.textContent='儲存調整';msg.textContent=''};
   ok.onclick=()=>{
-    const v=+x.value;if(!(v>0)){msg.textContent='請輸入停損價。';x.focus();return}
+    const v=num(x.value);if(!(v>0)){msg.textContent='請輸入停損價。';x.focus();return}
     if(v<t.stop&&!ok.dataset.ok){ok.dataset.ok=1;ok.textContent='確定調低';msg.textContent='調低停損會放大這筆的虧損。確定的話再按一次。';return}
     if(v!==t.stop){t.stop0=t.stop0||t.stop;t.stop=v;t.stopSince=t.pdate&&t.pdate>t.date?t.pdate:t.date}
     t.ma=parseMa(m.value);save();list();render();
@@ -326,25 +355,25 @@ function editStop(t){
 }
 function editShares(t,ev){
   const box=el('details'),g=el('div',null,'grid'),dt=el('input'),q=el('input'),c=el('input'),st=el('input'),view=el('p'),msg=el('p',null,'neg'),row=el('div',null,'row'),ok=el('button','套用調整');
-  const lab=(s,n)=>{const l=el('label',s);l.append(n);return l},sg=ev?suggest(t,ev):{},n=()=>Math.floor(+q.value),conv=x=>(x*t.qty-(+c.value||0))/n();
-  box.open=!!ev;dt.type='date';dt.value=ev||t.pdate||'';[q,c,st].forEach(x=>{x.type='number';x.step='any';x.min=0;x.inputMode='decimal'});
-  if(sg.qty)q.value=sg.qty;c.value=sg.refund??(ev?'':0);msg.setAttribute('role','alert');view.setAttribute('role','status');
+  const lab=(s,n)=>{const l=el('label',s);l.append(n);return l},sg=ev?suggest(t,ev):{},n=()=>Math.floor(num(q.value)),conv=x=>(x*t.qty-num(c.value))/n();
+  box.open=!!ev;dt.type='date';dt.value=ev||t.pdate||'';[q,c,st].forEach(numeric);
+  if(sg.qty)q.value=group(sg.qty);c.value=group(sg.refund??(ev?'':0));msg.setAttribute('role','alert');view.setAttribute('role','status');
   g.append(lab('恢復買賣日',dt),lab('調整後股數',q),lab('退還現金合計（元）',c),lab('調整後停損價',st));
   box.append(el('summary','調整股數與成本（減資、分割、配股）'));
   if(ev)box.append(el('p',KIND[sg.kind]+'。'+(!sg.qty?'交易所的表推不出換股比率，請照券商帳務填寫。':sg.kind==='cash'?'以面額 10 元推估，請對照券商帳務後再套用。':sg.kind==='loss'?'由參考價推估，可能差 1 股左右，請對照券商帳務後再套用。':'請對照券商帳務後再套用。'),'mut'));
-  let own=(t.stopSince||t.date)>=dt.value&&!!dt.value;if(own)st.value=t.stop;
+  let own=(t.stopSince||t.date)>=dt.value&&!!dt.value;if(own)st.value=group(t.stop);
   const show=()=>{
-    const good=n()>0&&conv(t.entry)>0;if(!own)st.value=good&&conv(t.stop)>0?Math.round(conv(t.stop)*100)/100:'';
+    const good=n()>0&&conv(t.entry)>0;if(!own)st.value=good&&conv(t.stop)>0?group(Math.round(conv(t.stop)*100)/100):'';
     view.textContent=good?money(t.qty)+' → '+money(n())+' 股；每股成本 '+p4(t.entry)+' → '+p4(conv(t.entry))+'；總成本 '+money(t.entry*t.qty)+' → '+money(conv(t.entry)*n())+' 元':'';msg.textContent='';
   };
   q.oninput=c.oninput=show;st.oninput=()=>{own=true;msg.textContent=''};
   const done=()=>{syncPrices();snapshot();save();list();render()};
   ok.onclick=()=>{
     const bad=!dt.value||dt.value<=t.date?['恢復買賣日要晚於進場日期。',dt]:!t.pdate||t.pdate<dt.value?['請先匯入恢復買賣日之後的收盤價，再調整。',dt]
-      :(t.adjs||[]).some(a=>a.date>=dt.value)?['這天或之後已經有調整紀錄，請先復原。',dt]:!(n()>0)||n()!==+q.value?['請填調整後的整數股數。',q]
-      :c.value===''||!(+c.value>=0)?['請填退還現金，沒有就填 0。',c]:!(conv(t.entry)>0)?['退還現金不能超過總成本。',c]:!(+st.value>0)?['請填調整後停損價。',st]:null;
+      :(t.adjs||[]).some(a=>a.date>=dt.value)?['這天或之後已經有調整紀錄，請先復原。',dt]:!(n()>0)||n()!==num(q.value)?['請填調整後的整數股數。',q]
+      :c.value===''||!(num(c.value)>=0)?['請填退還現金，沒有就填 0。',c]:!(conv(t.entry)>0)?['退還現金不能超過總成本。',c]:!(num(st.value)>0)?['請填調整後停損價。',st]:null;
     if(bad){msg.textContent=bad[0];bad[1].focus();return}
-    adjust(t,dt.value,KIND[sg.kind]||'',n(),+c.value,+st.value);done();
+    adjust(t,dt.value,KIND[sg.kind]||'',n(),num(c.value),num(st.value));done();
   };
   row.append(ok);
   if(ev){const no=el('button','股數已是調整後，不用調整');no.onclick=()=>{t.adjs=[...(t.adjs||[]),{date:ev,skip:true}].sort((a,b)=>a.date.localeCompare(b.date));done()};row.append(no)}
@@ -358,7 +387,7 @@ function editShares(t,ev){
 function applyPrices(rows){
   const by=new Map(),want=new Map();
   rows.forEach(r=>{if(r.date<=today())r.keys.forEach(k=>{if(k)(by.get(k)||by.set(k,[]).get(k)).push(r)})});
-  [...openT().map(t=>t.sym),$('c_sym').value.trim()].forEach(s=>{if(s)want.set(keyOf(s),s)});
+  [...openT().map(t=>t.sym),$('t_sym').value.trim()].forEach(s=>{if(s)want.set(keyOf(s),s)});
   Object.keys(H).forEach(k=>{if(!want.has(k))delete H[k]});
   const miss=[],used=new Set();let n=0,last='';
   want.forEach((sym,key)=>{
@@ -428,18 +457,20 @@ $('p_date').value=today();
 
 function render(){
   holdings();
-  const c=cur(),R=$('result');R.textContent='';
+  const c=form('c'),R=$('result');R.textContent='';
   if(c.entry>0&&c.stop>0&&c.stop<c.entry){
-    const q=maxQty(c.entry,c.stop,c.tax);
-    R.append(el('div','最多可買','mut'),el('div',money(q)+' 股','big'),
-      el('div','約 '+Math.floor(q/1000)+' 張又 '+(q%1000)+' 股'),
+    const q=maxQty(c.entry,c.stop,c.tax),use=el('button','帶入交易紀錄'),row=el('div',null,'row');
+    use.onclick=()=>{$('t_sym').value=c.sym;$('t_entry').value=group(c.entry);$('t_stop').value=group(c.stop);$('t_qty').value=q?group(q):'';save();openTab(1)};row.append(use);
+    R.append(el('div','進場價 '+px(c.entry)+'　停損價 '+px(c.stop)+'（−'+((1-c.stop/c.entry)*100).toFixed(1)+'%）'),
+      el('div','最多可買','mut'),el('div',money(q)+' 股','big'),
+      el('div','約 '+money(Math.floor(q/1000))+' 張又 '+(q%1000)+' 股'),
       el('div','投入金額約 '+money(c.entry*q)+' 元（本金的 '+(c.entry*q/S.capital*100).toFixed(1)+'%）'),
-      el('div','停損時虧損約 '+money(q?riskOf(c.entry,c.stop,q,c.tax):0)+' 元（含手續費與稅）'));
-  }else R.append(el('div',c.stop>=c.entry&&c.entry>0?'停損價要低於進場價。':'輸入進場價和停損價，就能算出可買股數。','mut'));
+      el('div','停損時虧損約 '+money(q?riskOf(c.entry,c.stop,q,c.tax):0)+' 元（含手續費與稅）'),row);
+  }else R.append(el('div',c.entry>0&&c.stop>=c.entry?'停損價要低於進場價。':'輸入進場價或停損價其中一個，按「計算」就會算出另一個和可買股數。停損幅度用 '+S.cut+'%，可在設定修改。','mut'));
 
   $('t_warn').replaceChildren(...warnings().map(x=>el('div',x,'warn')));
   const s=stats(),al=openT().map(t=>({t,k:check(t)})),hits=al.filter(a=>a.k.hit.length);
-  const old=openT().filter(t=>!t.pdate||(new Date(today())-new Date(t.pdate))/864e5>4);
+  const old=openT().filter(t=>!t.pdate||(new Date(PX.latest||today())-new Date(t.pdate))/864e5>4);
   $('nav').children[2].textContent='持股'+(hits.length?'（'+hits.length+'）':'');
   $('alerts').replaceChildren(
     ...hits.map(a=>el('div',a.t.sym+'：'+a.k.hit.join('；')+'。','warn')),
@@ -467,23 +498,23 @@ function list(){
   const L=shown();$('l_msg').textContent=T.length?'顯示 '+L.length+' 筆，共 '+T.length+' 筆。':'還沒有交易紀錄。';
   $('list').replaceChildren(...L.map(t=>{
     const d=el('div',null,'card');
-    d.append(el('b',(t.sym||'未命名')+'　'+t.tag),el('div',t.date+'　進 '+p4(t.entry)+'／停損 '+t.stop+(t.stop0&&t.stop0!==t.stop?'（原 '+t.stop0+'）':'')+'　'+money(t.qty)+' 股'+(t.part?'（分批出場）':'')));
+    d.append(el('b',(t.sym||'未命名')+'　'+t.tag),el('div',t.date+'　進 '+p4(t.entry)+'／停損 '+px(t.stop)+(t.stop0&&t.stop0!==t.stop?'（原 '+px(t.stop0)+'）':'')+'　'+money(t.qty)+' 股'+(t.part?'（分批出場）':'')));
     if(t.note)d.append(el('div',t.note,'mut'));
     (t.adjs||[]).forEach(a=>d.append(el('div',adjText(a),'mut')));
     if(t.over)d.append(el('div','進場時超出風控規則','neg'));
     const row=el('div',null,'row');
     if(t.exit){
       const p=net(t.entry,t.exit,t.qty,t.tax);
-      d.append(el('div',t.exitDate+' 出場 '+t.exit+'，損益 '+money(p)+' 元'+(t.followed?'（照計畫）':'（未照計畫）'),p<0?'neg':''));
+      d.append(el('div',t.exitDate+' 出場 '+px(t.exit)+'，損益 '+money(p)+' 元'+(t.followed?'（照計畫）':'（未照計畫）'),p<0?'neg':''));
     }else{
       const x=el('input'),qt=el('input'),dt=el('input'),f=el('select'),b=el('button','記錄出場');
-      x.type='number';x.step='any';x.placeholder='出場價';x.setAttribute('aria-label','出場價');
-      qt.type='number';qt.min=1;qt.max=t.qty;qt.step=1;qt.value=t.qty;qt.setAttribute('aria-label','出場股數');
+      numeric(x);x.placeholder='出場價';x.setAttribute('aria-label','出場價');
+      numeric(qt);qt.value=group(t.qty);qt.setAttribute('aria-label','出場股數');
       dt.type='date';dt.value=today();dt.setAttribute('aria-label','出場日期');
       f.add(new Option('有照計畫','1'));f.add(new Option('沒照計畫','0'));f.setAttribute('aria-label','是否照計畫');
-      b.onclick=()=>{const q=+qt.value,err=!(+x.value>0)?['請填出場價。',x]:!(Number.isInteger(q)&&q>0&&q<=t.qty)?['出場股數要在 1 到 '+t.qty+' 之間。',qt]:pending(t).some(x=>x<=dt.value)?['這檔有減資或分割，請先到「持股」調整股數與成本。',qt]:!dt.value||dt.value<t.date?['出場日期不能早於進場日期。',dt]:null;
+      b.onclick=()=>{const q=num(qt.value),err=!(num(x.value)>0)?['請填出場價。',x]:!(Number.isInteger(q)&&q>0&&q<=t.qty)?['出場股數要在 1 到 '+money(t.qty)+' 之間。',qt]:pending(t).some(x=>x<=dt.value)?['這檔有減資或分割，請先到「持股」調整股數與成本。',qt]:!dt.value||dt.value<t.date?['出場日期不能早於進場日期。',dt]:null;
         if(err){em.textContent=err[0];err[1].focus();return}
-        const out={exit:+x.value,exitDate:dt.value,followed:f.value==='1'};
+        const out={exit:num(x.value),exitDate:dt.value,followed:f.value==='1'};
         if(q<t.qty){T.splice(T.indexOf(t),0,{...t,...out,qty:q,part:true});t.qty-=q}else Object.assign(t,out);
         snapshot();save();list();render()};
       const g=el('div',null,'grid');const em=el('p',null,'neg');em.setAttribute('role','alert');
@@ -497,24 +528,45 @@ function list(){
 }
 
 function tags(){$('t_tag').replaceChildren(...S.tags.split(/[,，]/).map(x=>x.trim()).filter(Boolean).map(x=>new Option(x,x)))}
-function fill(){for(const k in S)$('s_'+k).value=S[k];tags();DRAFT.forEach(i=>{const n=$(i);if(draft[i])n.value=draft[i];else if(n.tagName==='SELECT')n.selectedIndex=0;else n.value=''});if(!draft.t_ma)$('t_ma').value=S.mas;if(!$('t_date').value)$('t_date').value=today()}
+let unsaved=false;
+function fill(){if(!unsaved)for(const k in S)$('s_'+k).value=$('s_'+k).className==='num'?group(S[k]):S[k];tags();DRAFT.forEach(i=>{const n=$(i);if(draft[i])n.value=n.className==='num'?group(draft[i]):draft[i];else if(n.tagName==='SELECT')n.selectedIndex=0;else n.value=''});if(!draft.t_ma)$('t_ma').value=S.mas;if(!$('t_date').value)$('t_date').value=today()}
 
 [['calc','部位計算'],['log','交易紀錄'],['hold','持股'],['dash','儀表板'],['set','設定']].forEach(([id,name],i)=>{
   const b=el('button',name,i?'':'on');
   b.onclick=()=>{document.querySelectorAll('section').forEach(s=>s.hidden=s.id!==id);[...$('nav').children].forEach(n=>n.className=n===b?'on':'');render()};
   $('nav').append(b);
 });
+/* 部位計算：只填一個價格時，用預設停損幅度算出另一個。draft.auto 記住哪一格是算出來的 */
+for(const [i,other] of [['c_entry','c_stop'],['c_stop','c_entry']])$(i).addEventListener('input',()=>{if(draft.auto===other)$(other).value='';draft.auto=''});
+$('c_go').onclick=()=>{
+  const c=form('c'),k=1-S.cut/100;
+  if(c.entry&&!c.stop){$('c_stop').value=group(toTick(c.entry*k,isEtf(c.sym),true));draft.auto='c_stop'}
+  else if(c.stop&&!c.entry){$('c_entry').value=group(toTick(c.stop/k,isEtf(c.sym),false));draft.auto='c_entry'}
+  save();render();if(!c.entry&&!c.stop)$('c_entry').focus();
+};
+['c_sym','c_entry','c_stop'].forEach(i=>$(i).addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing)$('c_go').click()}));
 DRAFT.forEach(i=>$(i).addEventListener('input',()=>{save();render()}));
-Object.keys(S).forEach(k=>$('s_'+k).addEventListener('change',e=>{
-  if(k==='tags')S.tags=e.target.value;else if(k==='mas')$('t_ma').value=S.mas=e.target.value;else{const v=+e.target.value;if(e.target.value!==''&&v>=0)S[k]=v;else e.target.value=S[k]}
-  tags();save();render()}));
+['c_sym','t_sym'].forEach(i=>$(i).addEventListener('change',e=>{e.target.value=resolveSym(e.target.value);save();render()}));
+Object.keys(S).forEach(k=>$('s_'+k).addEventListener('input',()=>{unsaved=true;$('s_msg').textContent='有變更還沒儲存。'}));
+$('s_save').onclick=()=>{
+  const rule={capital:[v=>v>0,'總本金要大於 0。'],risk:[v=>v>0&&v<=100,'單筆風險上限要在 0 到 100 之間。'],max:[v=>v>=1&&Number.isInteger(v),'持股檔數上限要是 1 以上的整數。'],
+    dd:[v=>v>0&&v<=100,'回撤警戒要在 0 到 100 之間。'],disc:[v=>v>=0&&v<=10,'手續費折數要在 0 到 10 之間。'],min:[v=>v>=0,'最低手續費不能是負數。'],
+    near:[v=>v>=0&&v<100,'預先提醒的距離要在 0 到 100 之間。'],cut:[v=>v>0&&v<100,'預設停損幅度要在 0 到 100 之間。']};
+  for(const k in rule){const n=$('s_'+k);if(n.value.trim()===''||!rule[k][0](k==='capital'||k==='min'?num(n.value):+n.value)){$('s_msg').textContent=rule[k][1];n.focus();return}}
+  const mas=S.mas,diff=num($('s_capital').value)-S.capital;
+  for(const d in E)E[d]+=diff; /* 改本金時，已記錄的權益跟著平移，不算成損益 */
+  for(const k in rule)S[k]=k==='capital'||k==='min'?num($('s_'+k).value):+$('s_'+k).value;
+  S.tags=$('s_tags').value;S.mas=$('s_mas').value;if(S.mas!==mas)$('t_ma').value=S.mas;
+  unsaved=false;save();refresh();$('s_msg').textContent=canSave?'設定已儲存。':'這個瀏覽器無法儲存資料。';
+};
 $('add').onclick=()=>{
   const c=cur();
   if(!(c.sym&&c.entry>0&&c.stop>0&&c.stop<c.entry&&c.qty>0&&$('t_date').value)){
-    $('t_warn').replaceChildren(el('div','請填代號、進場價、低於進場價的停損價、股數和日期。','warn'));return}
+    $('t_warn').replaceChildren(el('div','請填股票代號、進場價、低於進場價的停損價、股數和日期。','warn'));return}
+  c.sym=resolveSym(c.sym);
   T.push({...c,date:$('t_date').value,tag:$('t_tag').value,note:$('t_note').value.trim(),ma:parseMa($('t_ma').value),over:warnings().length>0});
   syncPrices();snapshot();
-  $('t_qty').value='';$('t_note').value='';save();list();render();
+  ['t_sym','t_entry','t_stop','t_qty','t_note'].forEach(i=>$(i).value='');save();list();render();updatePrices();
 };
 $('l_show').onchange=$('l_find').oninput=list;
 $('csv').onclick=()=>{
@@ -546,7 +598,7 @@ $('restore').onclick=()=>{
   try{const d=JSON.parse($('backup').value);
     if(!validData(d))throw 0;
     if(!armed){armed=true;$('msg').textContent='會覆蓋目前資料，再按一次確定還原。';return}
-    setData(d);armed=false;refresh();save();$('msg').textContent='已還原。';
+    setData(d);armed=false;unsaved=false;refresh();save();updatePrices();$('msg').textContent='已還原。';
   }catch(e){armed=false;$('msg').textContent='備份文字格式不正確。'}};
 /* 另一個分頁改了資料，跟著更新，避免用舊資料蓋回去 */
 addEventListener('storage',e=>{if(e.key===KEY&&e.newValue){readStore();refresh()}});
@@ -554,7 +606,10 @@ const openTab=i=>$('nav').children[i].click();
 /* 給 cloud.js 用 */
 window.App={payload,validData,keyFor,openTab,get uid(){return uid},get trades(){return T},
   replace(d){setData(d,true);refresh();save()},
-  use(u){uid=u;KEY=keyFor(u);readStore();refresh()},
+  use(u){uid=u;KEY=keyFor(u);readStore();unsaved=false;PX.at=0;refresh()},
+  /* 使用者自己輸入的部分；自動更新的價格不算修改 */
+  mine:()=>JSON.stringify([S,T.map(({price,pdate,...t})=>t)]),
+  prices:()=>updatePrices(),
   guest(){try{const d=JSON.parse(localStorage.getItem(BASE));return validData(d)&&d.T.length?d:null}catch(e){return null}},
   absorb(g){
     if(!T.length)return this.replace(g);
@@ -563,8 +618,64 @@ window.App={payload,validData,keyFor,openTab,get uid(){return uid},get trades(){
     for(const [to,from] of [[A,g.A],[K,g.K]])for(const k in from||{})to[k]={...from[k],...to[k]};
     syncPrices();snapshot();refresh();save();
   }};
+/* 收盤價自動更新：選股儀表板每天發布全市場收盤價與除權息、減資資料（build_closes.py） */
+const FEED='https://rejoren.github.io/joe-stock-dashboard/data/close/',NOPX='risklog.nopx';
+const feed=async(f,o)=>{const r=await fetch(FEED+f,o);if(!r.ok)throw new Error(f+' '+r.status);return r.json()};
+function resolveSym(s){
+  s=s.trim();if(!s)return s;
+  const [k,...rest]=names(s);
+  if(PX.names[k])return k+' '+PX.names[k];
+  const code=Object.keys(PX.names).find(c=>[k,...rest].includes(PX.names[c]));
+  return code?code+' '+PX.names[code]:s;
+}
+function updatePrices(force){
+  if(PX.busy){PX.again=PX.again||force||'soft';return PX.busy}
+  return PX.busy=pull(force).catch(e=>{console.error(e);$('x_msg').textContent='這次沒有連上，先用上次的價格。'}).finally(()=>{PX.busy=null;const a=PX.again;PX.again=false;if(a)updatePrices(a===true)});
+}
+async function pull(force){
+  const key=KEY,codesOf=()=>[...new Set(openT().map(t=>keyOf(t.sym)))];
+  if(!force&&Date.now()-PX.at<6e5&&PX.codes===codesOf().join())return;
+  $('x_msg').textContent='更新中…';
+  const ix=await feed('index.json',{cache:'no-cache'});
+  if(PX.ver!==ix.names){PX.names=await feed('names.json?v='+ix.names,{cache:'force-cache'});PX.ver=ix.names}
+  if(KEY!==key){PX.again='soft';return}
+  let changed=false;
+  T.forEach(t=>{const s=resolveSym(t.sym);if(s!==t.sym){const a=keyOf(t.sym),b=keyOf(s);t.sym=s;if(a!==b&&H[a]){H[b]={...H[a],...H[b]};delete H[a]}changed=true}});
+  const all=codesOf(),codes=all.filter(c=>PX.names[c]),lost=all.filter(c=>!PX.names[c]);
+  let none={};try{none=JSON.parse(localStorage.getItem(NOPX))||{}}catch(e){}
+  const days=Object.keys(ix.days).sort().slice(-75),need=days.filter(d=>codes.some(c=>force||!H[c]?.[d]&&!none[c]?.[d])),rows=[];
+  const adj=codes.length?await feed('adj.json?v='+ix.adj,{cache:'force-cache'}):null;
+  const queue=[...need];
+  await Promise.all(Array.from({length:8},async()=>{
+    for(let d;d=queue.pop();){
+      const f=await feed(d+'.json?v='+ix.days[d],{cache:'force-cache'});
+      codes.forEach(c=>{const v=f.c[c];if(v)rows.push({keys:[c],date:d,c:v[0],l:v[1]});else if(f.e||!isEtf(c))(none[c]=none[c]||{})[d]=1});
+    }
+  }));
+  if(KEY!==key){PX.again='soft';return}
+  for(const c in none){if(!codes.includes(c))delete none[c];else for(const d in none[c])if(!ix.days[d])delete none[c][d]}
+  try{localStorage.setItem(NOPX,JSON.stringify(none))}catch(e){}
+  if(adj){
+    codes.forEach(c=>{for(const d in adj.a[c]||{}){
+      const [kind,b,f]=adj.a[c][d],v=f/b;
+      if(A[c]?.[d]!==v){(A[c]=A[c]||{})[d]=v;changed=true}
+      if(kind!=='d'&&!K[c]?.[d]){(K[c]=K[c]||{})[d]=[kind,b,f];changed=true}
+    }});
+    if(!C.some(([a,b])=>a<=adj.from&&b>=adj.to)){C=[...C.filter(([a,b])=>!(a>=adj.from&&b<=adj.to)),[adj.from,adj.to]].slice(-20);changed=true}
+  }
+  const first=PX.latest!==ix.latest;PX.latest=ix.latest;PX.at=Date.now();PX.codes=codesOf().join();
+  if(rows.length)applyPrices(rows);else if(changed){syncPrices();snapshot();save()}
+  if(changed||rows.length)list();
+  if(changed||rows.length||first)render();
+  $('x_msg').textContent=(codes.length?'已更新到 '+ix.latest+' 收盤。':'最新資料是 '+ix.latest+' 收盤，新增持股後會自動帶入。')+(lost.length?'找不到「'+lost.join('、')+'」，請確認代號，或用下方手動修改。':'');
+}
+$('x_go').onclick=()=>updatePrices(true);
+
 refresh();
 if(uid)openTab(2);
+/* 已登入時由 cloud.js 在同步後呼叫，避免先改到舊資料 */
+if(!uid)updatePrices();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!uid)updatePrices()});
 
 /* 安裝與離線：只有放在網站上才有作用 */
 if(/^http/.test(location.protocol)){
@@ -576,8 +687,8 @@ if(/^http/.test(location.protocol)){
   addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('i_btn').hidden=false});
   $('i_btn').onclick=async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;$('i_btn').hidden=true};
   addEventListener('appinstalled',()=>$('install').hidden=true);
-  import('./cloud.js').catch(()=>{});
-}
+  import('./cloud.js').catch(()=>updatePrices());
+}else if(uid)updatePrices();
 </script>
 </body>
 </html>

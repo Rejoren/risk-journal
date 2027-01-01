@@ -9,6 +9,8 @@ const el = (tag, text, cls) => { const n = document.createElement(tag); n.textCo
 const button = (text, f, cls) => { const b = el('button', text, cls); b.onclick = f; return b; };
 const hash = s => { let a = 5381, b = 52711; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); a = a * 33 ^ c; b = b * 31 ^ c; } return s.length + '.' + (a >>> 0) + '.' + (b >>> 0); };
 const current = () => JSON.stringify(App.payload());
+// hash：整包資料；mine：使用者自己輸入的部分。只有 mine 變了才算修改，自動更新的收盤價不會造成衝突
+const stamp = (rev, cur = current()) => ({rev, hash: hash(cur), mine: hash(App.mine())});
 
 let G = null, user = read(USER), status = '', conflict = null, timer = 0, running = null, again = false, note = '';
 
@@ -41,7 +43,7 @@ const say = s => { status = s; draw(); };
 /* 一次只跑一個同步；進行中又有變動，結束後再跑一次 */
 function sync() {
   if (running) { again = true; return running; }
-  return running = once().finally(() => { running = null; if (again) { again = false; sync(); } });
+  return running = once().finally(() => { running = null; if (again) { again = false; sync(); } else if (!conflict) App.prices(); });
 }
 async function once() {
   if (!G || !user || conflict) return;
@@ -53,17 +55,19 @@ async function once() {
     if (user?.uid !== id) return;
     const cur = current(), meta = read(metaKey(id)), base = meta?.rev || 0;
     const dirty = meta ? hash(cur) !== meta.hash || (!remote && base > 0) : App.trades.length > 0;
+    const touched = meta && 'mine' in meta ? hash(App.mine()) !== meta.mine : dirty;
     if (remote && remote.rev !== base && remote.data !== cur) {
       const data = JSON.parse(remote.data);
       if (!App.validData(data)) throw new Error('bad data');
-      if (dirty) { conflict = {rev: remote.rev, data, trades: data.T.length}; return say('等你選擇'); }
+      if (touched) { conflict = {rev: remote.rev, data, trades: data.T.length}; return say('等你選擇'); }
       take(id, data, remote.rev);
-    } else if (remote && remote.data === cur) write(metaKey(id), {rev: remote.rev, hash: hash(cur)});
+    } else if (remote && remote.data === cur) write(metaKey(id), stamp(remote.rev, cur));
     else if (dirty) {
       if (new Blob([cur]).size > 1000000) return say('資料太大，無法同步');
-      const rev = await G.push(id, remote?.rev || 0, cur);
-      write(metaKey(id), {rev, hash: hash(cur)});
-    } else if (!meta) write(metaKey(id), {rev: 0, hash: hash(cur)});
+      const mark = stamp(0, cur);
+      mark.rev = await G.push(id, remote?.rev || 0, cur);
+      write(metaKey(id), mark);
+    } else if (!meta) write(metaKey(id), stamp(0, cur));
     if (user?.uid === id) say('已同步');
   } catch (e) {
     if (user?.uid !== id) return;
@@ -76,13 +80,13 @@ async function once() {
 }
 function take(id, data, rev) {
   App.replace(data);
-  write(metaKey(id), {rev, hash: hash(current())});
+  write(metaKey(id), stamp(rev));
 }
 function resolve(mine) {
   const c = conflict, id = user.uid;
   conflict = null;
   write(bakKey(id), mine ? c.data : App.payload());
-  if (mine) write(metaKey(id), {rev: c.rev, hash: ''});
+  if (mine) write(metaKey(id), {rev: c.rev, hash: '', mine: ''});
   else take(id, c.data, c.rev);
   draw();
   sync();
@@ -121,6 +125,7 @@ function leave() {
   user = null; conflict = null; status = '';
   localStorage.removeItem(USER);
   App.use('');
+  App.prices();
   draw();
 }
 async function onUser(u) {
@@ -146,5 +151,5 @@ document.addEventListener('visibilitychange', () => { if (user) { clearTimeout(t
 draw();
 if (config) {
   try { G = (await import('./google.js')).default(config); draw(); G.onUser(onUser); }
-  catch (e) { console.error(e); if (user) say('離線，連線後同步'); else { note = '登入功能載入失敗，請確認網路後重新整理。'; draw(); } }
+  catch (e) { console.error(e); if (user) { say('離線，連線後同步'); App.prices(); } else { note = '登入功能載入失敗，請確認網路後重新整理。'; draw(); } }
 }
