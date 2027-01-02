@@ -1120,7 +1120,7 @@ function render(){
   $('acct_hero').replaceChildren(...hero(a,today1(a)));
   $('acct_sum').replaceChildren(kv('可用現金',money(a.cash),a.cash<0?'neg':''),kv('總曝險',money(a.value)),kv('已實現損益',sgn(a.realized),dir(a.realized)),...(a.divs?[kv('累計股利（已含在損益）',sgn(a.divs),dir(a.divs))]:[]),
     ...(a.loan?[kv('融資借款',money(a.loan)),kv('整戶維持率',a.maint.toFixed(0)+'%',a.maint<S.call?'neg':'')]:[]),...(a.held?[kv('期貨保證金',money(a.held))]:[]));
-  $('acct_how').textContent='帳戶市值 ＝ 本金 ＋ 已實現損益 ＋ 未實現損益。今日損益 ＝ 帳戶市值和前一個交易日收盤相比的變化，包含當天停利停損賣出的股票。權益曲線一年一頁，從 1 月到 12 月，虛線是那一年年初的金額。槓桿 ＝ 總曝險 ÷ 帳戶市值：0.5 倍代表半倉，1 倍是滿倉，超過 1 倍代表部位比自己的錢大。總曝險是現貨與融資的市值，加上期貨的合約總值。可用現金已扣掉自備款和原始保證金，持股還沒賣出前不含它的股利，因為發放日通常晚幾週。股利從除權息日起算進損益，以稅前計，未扣匯費和補充保費。'+(a.est?'有 '+a.est+' 檔沒有現價或待調整股數，先以成本計。':'');
+  $('acct_how').textContent='帳戶市值 ＝ 本金 ＋ 已實現損益 ＋ 未實現損益。今日損益 ＝ 帳戶市值和前一個交易日收盤相比的變化，包含當天停利停損賣出的股票。權益曲線一年一頁，從 1 月到 12 月，虛線是那一年年初的金額。每個交易日都用當天收盤價重算，可回算最近約 130 個交易日；期貨結算價從 2026/12/31 開始有，更早的用現股收盤價估算。槓桿 ＝ 總曝險 ÷ 帳戶市值：0.5 倍代表半倉，1 倍是滿倉，超過 1 倍代表部位比自己的錢大。總曝險是現貨與融資的市值，加上期貨的合約總值。可用現金已扣掉自備款和原始保證金，持股還沒賣出前不含它的股利，因為發放日通常晚幾週。股利從除權息日起算進損益，以稅前計，未扣匯費和補充保費。'+(a.est?'有 '+a.est+' 檔沒有現價或待調整股數，先以成本計。':'');
   $('stats').replaceChildren(stat('已結束交易',s.n+' 次'),stat('勝率',s.win==null?'—':s.win.toFixed(0)+'%'),stat('實際盈虧比（目標 '+S.rr+'）',s.ratio==null?'—':s.ratio.toFixed(2)),
     stat('最大回撤',s.mdd.toFixed(1)+'%',s.mdd>=S.dd?'neg':''),stat('未照計畫',s.bad+' 次',s.bad>0?'neg':''));
   if(s.pts.length>1)curve(s.pts,s.ptd);else{$('y_nav').replaceChildren();$('curve').replaceChildren(el('div','結束交易或更新持股價格後，會顯示帳戶市值的變化。','mut'))}
@@ -1345,12 +1345,45 @@ function resolveSym(s){
   const code=Object.keys(PX.names).find(c=>[k,...rest].includes(PX.names[c]));
   return code?code+' '+PX.names[code]:s;
 }
+/* 逐日回算帳戶市值：補登過去的買賣、或好幾天沒開 App，曲線也要有每天的變化。
+   每一批都用原始買價算，賣出時的平均成本只是在各批之間搬動，總和不變。回傳 null 代表那天算不出來 */
+function worthOn(d,P){
+  let v=0;
+  for(const t of T){
+    if(t.date>d)continue;
+    const b={...t,entry:t.paid||t.entry};if(t.exit&&t.exitDate<=d){v+=gain(b,t.exit,t.exitDate);continue}
+    const k=keyOf(t.sym),c=P[k]||{},last=(h,x)=>{let y=x;for(let i=0;i<15;i++){if(h[y]!=null)return h[y];y=new Date(new Date(y)-864e5).toISOString().slice(0,10)}return null};
+    let x;
+    if(isFut(t)){
+      /* 期貨結算價 2026-12-31 才開始有，之前用現股收盤加上固定價差估算 */
+      const h=H[pkOf(t)]||{},ds=Object.keys(h).sort(),on=ds.filter(y=>y<=d).pop();
+      if(on)x=h[on][0];else{const a=ds[0]||t.date,near=last(c,a),now=last(c,d);if(near==null||now==null)return null;x=now+(ds[0]?h[a][0]:b.entry)-near}
+    }else{
+      x=last(c,d);if(x==null)return null;
+      if(pending({...t,pdate:d}).length)return null;
+      x=(t.adjs||[]).filter(j=>!j.skip&&j.date>d).reduce((x,j)=>(x*j.old.qty-j.refund)/j.qty,x);
+    }
+    v+=gain(b,x,d);
+  }
+  return S.capital+v;
+}
+const tradeSig=()=>JSON.stringify([T.map(t=>[pidOf(t),t.date,t.paid||t.entry,t.qty,t.exit,t.exitDate,t.adjs?.length,t.loan]),V]);
+async function backfill(ix){
+  const key=KEY,sig=tradeSig(),mark=key+ix.latest+sig,first=T.map(t=>t.date).sort()[0];if(PX.filled===mark)return false;
+  let n=0;for(const d in E)if(!first||d<first){delete E[d];n++} /* 第一筆買進之前沒有損益 */
+  if(!first){PX.filled=mark;return n>0}
+  const from=new Date(new Date(first)-15*864e5).toISOString().slice(0,10),queue=Object.keys(ix.days).filter(d=>d>=from),codes=[...new Set(T.map(t=>keyOf(t.sym)))],P={};codes.forEach(c=>P[c]={});
+  await Promise.all(Array.from({length:8},async()=>{for(let d;d=queue.pop();){const f=await feed(d+'.json?v='+ix.days[d],{cache:'force-cache'});codes.forEach(c=>{if(f.c[c])P[c][d]=f.c[c][0]})}}));
+  if(KEY!==key||tradeSig()!==sig)return n>0;
+  for(const d of Object.keys(ix.days)){if(d<first||d>=ix.latest&&E[d]!=null)continue;const v=worthOn(d,P);if(v!=null&&(E[d]==null||Math.abs(E[d]-v)>=1)){E[d]=Math.round(v);n++}}
+  PX.filled=mark;return n>0;
+}
 function updatePrices(force){
   if(PX.busy){PX.again=PX.again||force||'soft';return PX.busy}
   return PX.busy=pull(force).catch(e=>{console.error(e);$('x_msg').textContent='這次沒有連上，先用上次的價格。'}).finally(()=>{PX.busy=null;const a=PX.again;PX.again=false;if(a)updatePrices(a===true)});
 }
 async function pull(force){
-  const key=KEY,codesOf=()=>[...new Set(keepT().map(t=>keyOf(t.sym)))],mark=()=>[...new Set(openT().map(pidOf))].join();
+  const key=KEY,codesOf=()=>[...new Set(keepT().map(t=>keyOf(t.sym)))],mark=()=>tradeSig();
   if(!force&&Date.now()-PX.at<6e5&&PX.codes===mark())return;
   $('x_msg').textContent='更新中…';
   const ix=await feed('index.json',{cache:'no-cache'});
@@ -1395,6 +1428,8 @@ async function pull(force){
   if(KEY!==key){PX.again='soft';return}
   const first=PX.latest!==ix.latest;PX.latest=ix.latest;PX.at=Date.now();PX.codes=mark();
   if(rows.length)applyPrices(rows);else if(changed||first){syncPrices();snapshot();if(changed||!openT().length&&T.length)save()}
+  if(await backfill(ix).catch(e=>{console.error(e);return false})){save();changed=true}
+  if(KEY!==key){PX.again='soft';return}
   if(changed||rows.length)list();
   if(changed||rows.length||first)render();
   if(sub===2)loadBars();
