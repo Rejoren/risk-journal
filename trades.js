@@ -43,9 +43,15 @@ function tradesIn(words){
   const read=mode=>B.cut(mode).map(({m,text,nums})=>{
     /* 自己那段沒有日期，就用上方最近的日期標題 */
     const date=!titled&&day(text)||stamps.filter(s=>s.m<m.top).pop()?.d||'',clean=nums.filter(n=>!/^\d{1,2}$/.test(String(n.v))||!shortDate(text)||!shortDate(text).slice(5).split('-').map(Number).includes(n.v)||n.v>31);
-    const r=solveTrade(clean,B.heads,B.lots,PX.range?.[date]?.[m.code]),word=text.replace(/買賣別?|買進均|賣出均/g,'');
+    let code=m.code,r=solveTrade(clean,B.heads,B.lots,PX.range?.[date]?.[code]);
+    /* 價格不在當天高低點內：可能是股名認錯一個字（富喬讀成富裔）。找只差一個字、價格又符合的，同一頁出現過的優先 */
+    if(PX.range?.[date]&&!r?.fit){
+      const n=plain(PX.names[code]),alt=LOOK.n.filter(([c,x])=>c!==code&&near1(x,n)&&PX.range[date][c]).map(([c])=>[c,solveTrade(clean,B.heads,B.lots,PX.range[date][c])]).filter(x=>x[1]?.fit),here=alt.filter(x=>B.list.some(y=>y.code===x[0]));
+      const hit=here.length===1?here[0]:!here.length&&alt.length===1?alt[0]:null;if(hit)[code,r]=hit;
+    }
+    const word=text.replace(/買賣別?|買進均|賣出均/g,'');
     const said=/賣|現沖賣/.test(word)?-1:/買/.test(word)?1:0,side=said||r?.side||0,ok=!!r&&r.s>=4&&(r.amount||r.net)&&r.fit&&!!date&&side!==0&&!(said&&r.side&&said!==r.side);
-    return {y:m.top,h:B.h,code:m.code,date,kid:/融資|資買|資賣|[(（ ]資[)） ]/.test(' '+text+' ')?'margin':'cash',short:/融券|券買|券賣/.test(text),dt:/沖/.test(text),side,qty:r?.q||0,price:r?.p||0,fee:r?.fee??null,tax:r?.tax??null,checked:!!r?.net,ok,score:r?.s||0};
+    return {y:m.top,h:B.h,code,date,kid:/融資|資買|資賣|[(（ ]資[)） ]/.test(' '+text+' ')?'margin':'cash',short:/融券|券買|券賣/.test(text),dt:/沖/.test(text),side,qty:r?.q||0,price:r?.p||0,fee:r?.fee??null,tax:r?.tax??null,checked:!!r?.net,ok,score:r?.s||0};
   });
   const a=read(0),b=read(1),sum=l=>l.reduce((s,x)=>s+x.score,0),best=sum(b)>sum(a)?b:a;
   /* 有日期和好幾個數字、卻認不出股名的列，也列出來讓使用者補，不要默默漏掉 */
@@ -223,7 +229,7 @@ async function tradeShots(files){
     }
     /* 整頁損益和券商相同，代表這一頁的日期以外的數字都對 */
     const pages=[...new Set(got.map(x=>x.shot))].map(i=>got.filter(x=>x.shot===i)),notes=[];
-    pages.forEach(l=>{const g=pageGap(l);if(g==null)return;const fit=gapOk(g,l);if(fit)l.forEach(x=>{x.ok=true;x.total1=true});else notes.push('第 '+(l[0].shot+1)+' 張：券商損益 '+sgn(l[0].total)+' 元，照截圖算是 '+sgn(l[0].total+g)+' 元，請檢查有沒有讀錯或漏掉。')});
+    pages.forEach(l=>{const g=pageGap(l);if(g==null){if(l[0].total!=null)notes.push('第 '+(l[0].shot+1)+' 張：買進和賣出湊不起來，沒辦法和券商損益 '+sgn(l[0].total)+' 元核對，請檢查股名、股數或有沒有漏掉。');return}const fit=gapOk(g,l);if(fit)l.forEach(x=>{x.ok=true;x.total1=true});else notes.push('第 '+(l[0].shot+1)+' 張：券商損益 '+sgn(l[0].total)+' 元，照截圖算是 '+sgn(l[0].total+g)+' 元，請檢查有沒有讀錯或漏掉。')});
     say(got.length?'':'沒有認出成交紀錄。請確認截圖有日期、股名或代號、買賣別、股數和成交價，也可以在下面自己填。');
     const day=new Set(got.filter(x=>x.side>0&&x.kid==='cash').map(x=>x.code+x.date));
     const diff=costCheck(got.map(x=>({...x,sym:x.code,day:x.dt||day.has(x.code+x.date)&&!(x.tax>0&&Math.abs(x.tax-x.qty*x.price*.003)<=1.5)})),pages);
