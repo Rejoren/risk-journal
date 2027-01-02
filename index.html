@@ -193,7 +193,7 @@ details.card{padding-block:8px}details.card[open]{padding-bottom:20px}
   .calcbar{display:flex;align-items:end;justify-content:space-between;gap:24px 56px;flex-wrap:wrap}.calcbar .ask{flex:0 1 580px;grid-template-columns:1.25fr 1fr}.budget{margin:0 0 4px}.band .budget b{font-size:24px}.ask input{min-height:64px;font-size:26px}
   .desk{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);gap:16px;align-items:start;margin-bottom:16px}.desk>*{margin:0}.desk:has(>.empty){display:block}
   .axis>:last-child,.hrow .pnl{width:104px}.hrow{min-height:100px}.hrow .pnl b{font-size:19px}.hrow .nm{font-size:18px}.kp{height:360px}
-  .trio{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  .trio{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}.trio>div{display:contents}
   .plan{grid-template-columns:200px minmax(0,1fr) auto;gap:16px 44px;padding:26px 0;align-items:center}.plan:first-of-type .n{font-size:52px}.plan>.act{grid-column:3;grid-row:1}.plan .drop{grid-column:2;grid-row:1}.plan .mini,.plan .tx{grid-column:2/4}.plan .mini{gap:12px 56px}
   #l_new{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}#l_new>*{margin:0}
   .tools{grid-template-columns:360px auto 1fr}.tools p{grid-column:3}
@@ -212,7 +212,7 @@ b{letter-spacing:-.01em}.hero .amt{margin-left:-.04em}
   .stage{align-items:start}.stage .amt{margin-top:-8px}
   .fold>summary .head{display:contents}
   .duet{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}
-  .trio{grid-template-columns:repeat(3,minmax(0,1fr))}.trio>div{display:contents}.trio .card{margin:0}.trio details[open]{grid-column:1/-1}.upd{margin-top:16px}
+  .trio{grid-template-columns:repeat(2,minmax(0,1fr))}.trio>div{display:contents}.trio .card{margin:0}.trio details[open]{grid-column:1/-1}.upd{margin-top:16px}
   .plan{grid-template-columns:230px minmax(0,1fr) auto}.plan .tx{grid-column:1;grid-row:2}.plan .mini{grid-column:2/4;grid-row:2;align-self:start}
   #l_new .grid{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
@@ -280,7 +280,7 @@ input[type=date]{font-size:16px;padding-inline:11px 9px;letter-spacing:-.01em}
 <div id="t_warn"></div>
 <div class="row"><button class="pri" id="add">記錄這筆</button></div>
 </div>
-<details class="card" id="d_box"><summary>用成交截圖新增部位</summary>
+<details class="card" id="d_box"><summary>截圖新增部位</summary>
 <p class="mut">選券商的「成交明細」「對帳單」或「已實現損益明細」截圖，可以一次選多張。會依買賣增減算出哪些還在持有、哪些已經結束，同一天買又賣的算現沖。畫面要看得到日期、股名或代號、買賣別、股數、成交價；有手續費和交易稅時，會核對你的設定。圖片只在這台裝置上辨識，不會上傳。</p>
 <button class="pri" id="d_pick">選擇截圖</button><input id="d_file" type="file" accept="image/*" multiple hidden>
 <p id="d_msg" class="mut" role="status"></p><div id="d_out"></div></details></div>
@@ -294,8 +294,9 @@ input[type=date]{font-size:16px;padding-inline:11px 9px;letter-spacing:-.01em}
 
 <section id="hold" hidden>
 <div class="desk"><div id="h_list" class="card board"></div><div id="h_detail"></div></div>
-<div class="trio"><details class="card" id="h_daybox"><summary id="h_dayttl"></summary><div id="h_day"></div></details><div>
-<details class="card" id="o_box"><summary>用券商截圖新增持股</summary>
+<div id="h_day"></div>
+<div class="trio"><div>
+<details class="card" id="o_box"><summary>截圖新增持股</summary>
 <p class="mut">在券商 App 的庫存頁截圖，畫面要看得到股名或代號、股數、成本均價，最好也有損益。可以一次選多張。圖片只在這台裝置上辨識，不會上傳。</p>
 <button class="pri" id="o_pick">選擇截圖</button><input id="o_file" type="file" accept="image/*" multiple hidden>
 <p id="o_msg" class="mut" role="status"></p><div id="o_out"></div></details>
@@ -892,19 +893,14 @@ function hero(a,t){
   fill.style.width=w(a.lev||0);const f=el('div',null,'full');f.style.left=w(1);bar.append(fill,f);const m1=el('span','滿倉 1 倍');m1.style.left=w(1);sc.append(m1);
   g.append(cap,bar,sc);return [top,duo,g];
 }
-/* 今日損益的組成：持股漲跌、停利停損，以及帳戶市值從多少變成多少 */
-function dayBox(a,t){
-  const d=el('div',null,'day'),r=el('div',null,'rows'),note=x=>d.append(el('div',x,'mut'));
-  r.append(kv('持股漲跌'+(t.div.size?'（含股利）':''),sgn(t.held),dir(t.held)));
-  if(t.div.size){const v=Math.round([...t.div.values()].reduce((a,b)=>a+b,0)),x=kv('其中股利',sgn(v),dir(v));t.div.forEach((g,s)=>x.firstChild.append(el('small',s+' '+sgn(g))));r.append(x)}
-  if(t.out.length){const x=kv('停利停損（賣出 '+t.out.length+' 筆）',sgn(t.sold),dir(t.sold));t.out.forEach(o=>x.firstChild.append(el('small',(names(o.t.sym)[1]||o.t.sym)+' 整筆損益 '+sgn(o.pnl))));r.append(x)}
-  r.append(kv(md(t.P)+' 帳戶市值',money(t.was)),kv(md(t.D)+' 帳戶市值',money(a.equity)),kv('可用現金',money(a.cash),a.cash<0?'neg':''));d.append(r);
-  if(t.out.some(o=>Math.round(o.day)!==Math.round(o.pnl)))note('停利停損只算賣出當天的變化（含當天除息的股利），之前的漲跌已經算在前幾天。');
-  if(t.stale.length)note(t.stale.map(nameOf).join('、')+' 還是 '+[...new Set(t.stale.map(p=>md(p.pdate)))].join('、')+' 的收盤價，更新後今日損益會再變。');
-  if(t.miss.length)note(t.miss.join('、')+' 沒有前一日收盤價，沒算進今日損益。');
-  if(a.est)note('有 '+a.est+' 個部位沒有現價或待調整股數，沒算進今日損益。');
-  if(t.ex.length)note(t.ex.join('、')+' '+md(t.D)+' 除權息，有現金增資或還沒有股利明細，這部分沒有計入，今日損益會偏低。');
-  return d;
+/* 今日損益有沒算到的部分才提醒，平常不顯示 */
+function dayNotes(a,t){
+  const L=[];if(!t)return L;
+  if(t.stale.length)L.push(t.stale.map(nameOf).join('、')+' 還是 '+[...new Set(t.stale.map(p=>md(p.pdate)))].join('、')+' 的收盤價，更新後今日損益會再變。');
+  if(t.miss.length)L.push(t.miss.join('、')+' 沒有前一日收盤價，沒算進今日損益。');
+  if(a.est)L.push('有 '+a.est+' 個部位沒有現價或待調整股數，沒算進今日損益。');
+  if(t.ex.length)L.push(t.ex.join('、')+' '+md(t.D)+' 除權息，有現金增資或還沒有股利明細，這部分沒有計入，今日損益會偏低。');
+  return L.map(x=>el('div',x,'note'));
 }
 function figures(p,full){
   const m=el('div',null,'mini'),ok=p.price>0&&!pending(p).length,tg=targetOf(p),far=(d,v)=>{if(ok&&v>0&&!noStop(v))d.append(el('small','離現價 '+pct((v/p.price-1)*100)));return d};
@@ -918,10 +914,9 @@ function figures(p,full){
 let heldPid=null;const WIDE=matchMedia('(min-width:960px)');
 function holdings(){
   const a=account(),day=today1(a),box=$('h_list'),side=$('h_detail');
-  $('h_sum').replaceChildren(...hero(a,day));$('h_daybox').hidden=!day;
-  if(day){$('h_dayttl').textContent=md(day.D)+' 損益怎麼來的';$('h_day').replaceChildren(dayBox(a,day))}
+  $('h_sum').replaceChildren(...hero(a,day));$('h_day').replaceChildren(...dayNotes(a,day));
   side.replaceChildren();side.hidden=!a.ps.length;box.className=a.ps.length?'card board':'empty card';
-  if(!a.ps.length){const b=el('button','新增第一筆交易','pri'),o=el('button','用券商截圖新增'),w=el('div',null,'row');w.style.justifyContent='center';w.append(b,o);o.onclick=()=>{$('o_box').open=true;$('o_box').scrollIntoView({block:'start'})};b.onclick=()=>{openTab(1);openSub(0)};box.replaceChildren(el('h2','還沒有持股'),el('p','記錄一筆買進後，這裡會顯示損益、K 線圖，以及離停損還有多遠。'),w);return}
+  if(!a.ps.length){const b=el('button','新增第一筆交易','pri'),o=el('button','截圖新增持股'),w=el('div',null,'row');w.style.justifyContent='center';w.append(b,o);o.onclick=()=>{$('o_box').open=true;$('o_box').scrollIntoView({block:'start'})};b.onclick=()=>{openTab(1);openSub(0)};box.replaceChildren(el('h2','還沒有持股'),el('p','記錄一筆買進後，這裡會顯示損益、K 線圖，以及離停損還有多遠。'),w);return}
   /* 每檔都換算成「比停損價高幾 %」，共用一條停損線；離停損近的排前面 */
   const L=a.ps.map(p=>({p,k:check(p),t:targetOf(p),on:p.price>0&&!noStop(p.stop)&&!pending(p).length})).map(x=>({...x,r:v=>v/x.p.stop-1,gap:x.on?x.p.price/x.p.stop-1:Infinity})).sort((x,y)=>(y.k.pend.length-x.k.pend.length)||x.gap-y.gap||0);
   const on=L.filter(x=>x.on),hi=Math.min(.45,Math.max(.1,...on.flatMap(x=>[x.gap,x.r(x.p.entry),...(x.t?[x.r(x.t)]:[])]))*1.06),lo=-Math.min(.3,Math.max(hi*.28,...on.map(x=>-x.gap*1.25))),at=v=>((Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*100).toFixed(2)+'%',zero=at(0);
