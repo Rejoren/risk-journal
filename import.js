@@ -30,18 +30,21 @@ function noLines(a,W,H){
 /* parse 把文字變成一筆一筆，merge 合併不同讀法的結果：庫存截圖用 holdingsIn，成交截圖用 trades.js 的 tradesIn */
 async function readShot(file,read=holdingsIn,merge=pick,prep){
   /* prep 準備核對要用的資料（成交日當天的最高最低價），準備好再讀一次 */
-  const parse=async ws=>{const r=read(ws);if(!prep)return r;await prep(r);return read(ws)};
+  let need=0;const parse=async ws=>{let r=read(ws);if(prep){await prep(r);r=read(ws)}need=need||r.need||0;return r};
+  /* 全部對得上、筆數夠、日期和投資成本沒有「只有幾筆讀到」，才算讀完 */
+  const some=(l,k)=>l.some(x=>x[k])&&!l.every(x=>x[k]),done=l=>l.length>0&&l.every(x=>x.ok)&&l.length>=need&&!some(l,'date')&&!some(l,'exact');
+  const end=l=>{if(some(l,'exact'))l.forEach(x=>{if(x.exact===false)x.ok=false});l.need=need;return l};
   let c=await inkOf(file),k=1;const w=await ocrWorker(),W=c.width;await w.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
   const get=async()=>wordsOf((await w.recognize(c,{},{blocks:true,text:false})).data),one=await get(),first=await parse(one);
-  if(first.length&&first.every(x=>x.ok))return first;
+  if(done(first))return end(first);
   /* 有對不上的再用另一種排版模式讀一次，只補第一次漏掉的字 */
   await w.setParameters({tessedit_pageseg_mode:'6'});
   const all=await get(),two=all.filter(b=>/[\d\u4e00-\u9fff]/.test(b.t)&&!one.some(a=>Math.min(a.x1,b.x1)>Math.max(a.x0,b.x0)&&Math.min(a.y1,b.y1)>Math.max(a.y0,b.y0))),second=await parse([...one,...two]);OCR.words=[...one,...two];
-  let out=merge(merge(first,second),await parse(all));if(out.length&&out.every(x=>x.ok))return out;
+  let out=merge(merge(first,second),await parse(all));if(done(out))return end(out);
   /* 還是對不上就放大再讀。座標換回同一個比例才能和前面合併 */
-  c=await inkOf(file,2300);k=c.width/W;if(k<1.1)return out;
-  for(const m of ['6','11']){await w.setParameters({tessedit_pageseg_mode:m});out=merge(out,await parse((await get()).map(b=>({t:b.t,x0:b.x0/k,x1:b.x1/k,y0:b.y0/k,y1:b.y1/k}))));if(out.every(x=>x.ok))break}
-  return out;
+  c=await inkOf(file,2300);k=c.width/W;if(k<1.1)return end(out);
+  for(const m of ['6','11']){await w.setParameters({tessedit_pageseg_mode:m});out=merge(out,await parse((await get()).map(b=>({t:b.t,x0:b.x0/k,x1:b.x1/k,y0:b.y0/k,y1:b.y1/k}))));if(done(out))break}
+  return end(out);
 }
 /* 沒有交易日期的庫存表，同一檔同類型只會有一列；有日期的才可能一檔多筆 */
 const once=l=>l.filter((x,i)=>x.date||!l.some((o,j)=>j!==i&&!o.date&&o.code===x.code&&(o.kid===x.kid||!o.qty||!x.qty)&&(o.score>x.score||o.score===x.score&&j<i)));
@@ -68,8 +71,10 @@ function rowsOf(words){
 const LOOK={};
 /* 交易日期：西元或民國年 */
 const DATE=/(20\d\d|1[0-3]\d)[\/.\-](\d{1,2})[\/.\-](\d{1,2})/;
-function dateIn(t){const m=t.match(DATE);if(!m)return '';const y=+m[1]<1000?+m[1]+1911:+m[1],d=y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');return d<=today()&&+m[2]>0&&+m[2]<13&&!isNaN(new Date(d))?d:''}
-const noDate=t=>t.replace(new RegExp(DATE.source,'g'),' ').replace(/\d{1,2}:\d\d(:\d\d)?/g,' ');
+/* 少讀一條斜線：2026/1027、202610/27 */
+const slash=t=>t.replace(/(20\d\d)\/(0[1-9]|1[0-2])([0-3]\d)(?!\d)/g,'$1/$2/$3').replace(/(?<!\d)(20\d\d)(0[1-9]|1[0-2])\/([0-3]\d)(?!\d)/g,'$1/$2/$3');
+function dateIn(t){const m=slash(t).match(DATE);if(!m)return '';const y=+m[1]<1000?+m[1]+1911:+m[1],d=y+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0');return d<=today()&&+m[2]>0&&+m[2]<13&&!isNaN(new Date(d))?d:''}
+const noDate=t=>slash(t).replace(new RegExp(DATE.source,'g'),' ').replace(/\d{1,2}:\d\d(:\d\d)?/g,' ');
 const plain=s=>s.toUpperCase().replace(/[^0-9A-Z\u4e00-\u9fff]/g,'').replace(/臺/g,'台');
 function near1(a,b){if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)if(a[i]!==b[i])d++;return d<=(a.length>5?2:1)}
 /* 一段文字裡的股票：先看代號，再看股名，最後容許認錯一個字 */
@@ -151,9 +156,12 @@ function solve(nums,close,lots,heads){
 function bandsIn(words,HW,hint){
   const rows=rowsOf(words),marks=[];
   const han=t=>/[\u4e00-\u9fff]/.test(t);
-  rows.forEach((r,i)=>r.s.forEach((s,j)=>{
+  rows.forEach((r,i)=>{let skip=-1;r.s.forEach((s,j)=>{
+    if(j<=skip)return;
     const next=r.s[j+1],low=rows.slice(i+1,i+3).flatMap(x=>x.s).find(x=>Math.abs(x.x0-s.x0)<(s.y1-s.y0)*.8&&x.y0-s.y1<(s.y1-s.y0)*1.2);
-    const a=stockIn(s.t)||(next&&!numsIn(next).some(n=>n.dec)?stockIn(s.t+' '+next.t):null)||(han(s.t)&&low?stockIn(s.t+low.t):null);if(a)marks.push({...a,i,x:s.x0,y0:s.y0,y1:s.y1,m:r.m})}));
+    /* 股名被切成三段以上：往右把連續的中文段接起來再認，接過的段不再單獨認（「統｜一台股增長」會變成統一） */
+    const wide=()=>{if(!han(s.t))return null;let t=s.t;for(let k=j+1;k<r.s.length&&k<j+5&&/^[\u4e00-\u9fffA-Z]+$/.test(r.s[k].t);k++){t+=r.s[k].t;const a=k>j+1&&stockIn(t);if(a&&a.name){skip=k;return a}}return null};
+    const a=stockIn(s.t)||(next&&!numsIn(next).some(n=>n.dec)?stockIn(s.t+' '+next.t):null)||wide()||(han(s.t)&&low?stockIn(s.t+low.t):null);if(a)marks.push({...a,i,x:s.x0,y0:s.y0,y1:s.y1,m:r.m})})});
   hint?.forEach((code,m)=>{const i=rows.findIndex(r=>r.m===m);if(i>=0&&!marks.some(x=>x.i===i)){const s=rows[i].s[0];marks.push({code,sure:1,name:1,hint:1,i,x:s.x0,y0:s.y0,y1:s.y1,m})}});
   /* 代號和股名分兩行或重複出現時併成一檔；只看最靠左的那一欄 */
   const good=marks.filter(m=>m.sure||marks.some(o=>o!==m&&o.sure&&Math.abs(o.x-m.x)<(m.y1-m.y0)*3)),left=Math.min(...good.map(m=>m.x)),h=(good[0]?.y1-good[0]?.y0)||30,list=[];
@@ -174,9 +182,17 @@ function holdingsIn(words){
   const B=bandsIn(words,[QW,CW]);if(!B)return [];
   const read=mode=>B.cut(mode).map(({m,seg,text,nums})=>{
     const close=PX.close?.[m.code],r=close?solve(nums,close,B.lots,B.heads):null;
-    return {y:m.top,h:B.h,date:dateIn(text),code:m.code,kid:/融資|[(（ ]資[)） ]/.test(' '+text+' ')?'margin':'cash',short:/融券/.test(text),qty:r?.q||0,cost:r?.c||0,ok:!!r&&r.proof>0&&r.s>=4,price:r?.p||null,score:r?.s||0};
+    const date=dateIn(text),kid=/融資|[(（ ]資[)） ]/.test(' '+text+' ')?'margin':'cash',q=r?.q||0;let cost=r?.c||0,cut=false;
+    /* 有交易日期的是逐筆成交價，最多兩位小數，多出來的是右邊欄位黏上來的（31.08｜311,242 讀成 31.08311） */
+    if(date&&cost&&Math.abs(cost*100-Math.round(cost*100))>1e-6){cost=Math.floor(cost*100)/100;cut=true}
+    const v=cost*q,f=x=>Math.floor(x*.001425+1e-6),now=(r?.p||close||0)*q,pl=now-f(now)-Math.floor(now*taxOf(m.code)/100+1e-6)-v-f(v); /* 投資成本讀糊時，現貨改用損益欄驗證 */
+    const exact=!!date&&v>3000&&(kid==='cash'&&nums.some(n=>!n.pct&&!n.dec&&n.v>100&&Math.abs(n.v-Math.abs(pl))<=2&&(!n.dir||n.dir*pl>0)))||!!date&&v>3000&&[0,.6,.5].some(z=>nums.some(n=>!n.dec&&!n.sign&&Math.abs(n.v-(v-Math.floor(v*z/1000+1e-9)*1000+Math.max(1,Math.floor(v*.001425))))<=2));
+    return {y:m.top,h:B.h,date,code:m.code,kid,short:/融券/.test(text),qty:q,cost,exact,ok:!!r&&r.proof>0&&r.s>=4&&!(cut&&!exact)&&!(kid==='margin'&&q%1000),price:r?.p||null,score:(r?.s||0)+(exact?3:0)};
   });
-  const a=read(0),b=read(1),sum=l=>l.reduce((s,x)=>s+x.score,0);return once(sum(b)>sum(a)?b:a);
+  const a=read(0),b=read(1),sum=l=>l.reduce((s,x)=>s+x.score,0);const out=once(sum(b)>sum(a)?b:a);
+  /* 這張圖應該有幾筆：頁面上的「筆數:6(頁次 1/1)」，或有日期和數字的列數 */
+  const lines=B.rows.map(x=>x.s.map(s=>s.t).join(' ')),n=+(lines.join('\n').replace(/ /g,'').match(/[:：](\d{1,2})[(（]頁次1\/1/)||[])[1]||0;
+  out.need=n||B.rows.filter((x,i)=>dateIn(lines[i])&&!/\d{1,2}:\d\d/.test(lines[i])&&x.s.flatMap(numsIn).length>3).length;return out;
 }
 
 /* ---- 核對畫面 ---- */
@@ -200,7 +216,7 @@ function shotRow(x,day,plan){
   h.append(on,title,state);g.append(lab('股票',sym),lab('類型',kid),lab('股數',q),lab('成本均價',c),lab('買進日期',dt));g.append(lab('策略',tag));tag.value=plan;d.append(h,sum,g,tip,err);show();
   return {d,on,err,open(){g.hidden=false;edit.textContent='收合'},setDate(v){dt.value=v;show()},setTag(v){tag.value=v;show()},get:()=>({sym:sym.value,kid:kid.value,qty:num(q.value),price:num(c.value),date:dt.value,tag:tag.value,old:true})};
 }
-function shotReview(found){
+function shotReview(found,lack=[]){
   const box=$('o_out'),days=Object.keys(PX.ix?.days||{}).sort(),day=days[days.length-2]||today(),rows=[],list=el('div'),bar=el('div',null,'row'),ok=el('button','','pri'),more=el('button','自己加一筆'),no=el('button','取消'),msg=el('p',null,'neg'),all=el('input'),al=el('label','全部改成同一個買進日期'),tg=tagPick(),tl=el('label','全部套用的策略'),th=el('p','選「長線布局」的股票不設停損、逢低加碼不警告，帳戶回撤警戒照常。同一檔同類型會一起套用。','mut');msg.setAttribute('role','alert');
   const cash=el('div',null,'warn'),count=()=>{const n=rows.filter(r=>r.on.checked).length;ok.textContent=n?'加入 '+n+' 筆':'請先勾選';ok.disabled=!n;const need=rows.filter(r=>r.on.checked).reduce((a,r)=>{const g=r.get(),v=g.qty*g.price;return a+(g.kid==='margin'?v*(1-S.ratioL/100):v)},0),left=account().cash-need;cash.hidden=!(n&&left<0);cash.textContent='加入後可用現金會變成 '+money(left)+' 元。總本金目前是 '+money(S.capital)+' 元，可能要先到「設定」改成你實際投入的金額，停損價才會算對。'},add=x=>{const r=shotRow(x,all.value||day,tg.value);r.on.onchange=count;r.d.addEventListener('input',count);r.d.addEventListener('change',count);rows.push(r);list.append(r.d);count();return r};
   all.type='date';all.value=day;all.max=today();all.onchange=()=>{if(all.value)rows.forEach(r=>r.setDate(all.value))};al.append(all);tl.append(tg);tg.onchange=()=>rows.forEach(r=>r.setTag(tg.value));
@@ -216,7 +232,7 @@ function shotReview(found){
   };
   bar.append(ok,more,no);
   const dated=found.length>0&&found.every(x=>x.date);
-  box.replaceChildren(el('p','找到 '+found.length+' 筆。請對照截圖核對股數和成本均價，再按加入。','mut'),...(dated?[el('p','買進日期已從截圖帶入。','mut')]:[al,el('p','截圖沒有買進日期的，先填前一個交易日。請改成實際日期，股利、停損提醒和 K 線上的進場點才會正確。','mut')]),tl,th,list,cash,msg,bar);
+  box.replaceChildren(el('p','找到 '+found.length+' 筆。請對照截圖核對股數和成本均價，再按加入。','mut'),...lack.map(t=>el('p',t,'warn')),...(dated?[el('p','買進日期已從截圖帶入。','mut')]:[al,el('p','截圖沒有買進日期的，先填前一個交易日。請改成實際日期，股利、停損提醒和 K 線上的進場點才會正確。','mut')]),tl,th,list,cash,msg,bar);
 }
 async function shotReady(){
   await updatePrices();if(!PX.ix||!Object.keys(PX.names).length)throw new Error('feed');
@@ -228,8 +244,8 @@ async function shots(files){
   try{
     say('準備行情資料…');await shotReady();
     let i=0;OCR.say=m=>{const p=Math.round((m.progress||0)*100);say(m.status==='recognizing text'?'辨識第 '+(i+1)+' / '+list.length+' 張… '+p+'%':'第一次使用要下載辨識工具（約 5 MB）…')};
-    const got=[];for(;i<list.length;i++){say('辨識第 '+(i+1)+' / '+list.length+' 張…');(await readShot(list[i])).forEach(x=>{const k=got.findIndex(y=>y.shot!==i&&y.code===x.code&&y.kid===x.kid&&(x.date||y.date?x.date===y.date&&x.qty===y.qty&&x.cost===y.cost:true));x.shot=i;if(k<0)got.push(x);else if(x.ok>got[k].ok||x.ok===got[k].ok&&x.score>got[k].score)got[k]=x})}
-    say(got.length?'':'沒有認出持股。請確認截圖有股名或代號、股數和成本均價，也可以在下面自己填。');shotReview(got);
+    const got=[],lack=[];for(;i<list.length;i++){say('辨識第 '+(i+1)+' / '+list.length+' 張…');const one=await readShot(list[i]);if(one.need>one.length)lack.push('第 '+(i+1)+' 張應該有 '+one.need+' 筆，只讀到 '+one.length+' 筆。漏掉的請按「自己加一筆」補上。');one.forEach(x=>{const k=got.findIndex(y=>y.shot!==i&&y.code===x.code&&y.kid===x.kid&&(x.date||y.date?x.date===y.date&&x.qty===y.qty&&x.cost===y.cost:true));x.shot=i;if(k<0)got.push(x);else if(x.ok>got[k].ok||x.ok===got[k].ok&&x.score>got[k].score)got[k]=x})}
+    say(got.length?'':'沒有認出持股。請確認截圖有股名或代號、股數和成本均價，也可以在下面自己填。');shotReview(got,lack);
   }catch(e){console.error(e);say(shotError(e))}
   finally{OCR.say=null;$('o_pick').disabled=false;$('o_file').value=''}
 }

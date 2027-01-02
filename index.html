@@ -433,7 +433,11 @@ function settle(d){
   return SETTLE[d]=x;
 }
 /* 融資利息從買進的交割日算到賣出的交割日，四捨五入到元（和台新的已實現損益對過） */
-const interest=(t,d)=>t.loan&&d>t.date?Math.round(t.loan*t.rate/100*Math.round((new Date(settle(d))-new Date(settle(t.date)))/864e5)/365):0;
+/* 利率和期貨手續費都即時讀設定，改了設定，持股和已結束的交易都會重算；T 裡的 rate、fee 是舊欄位 */
+const interest=(t,d)=>t.loan&&d>t.date?Math.round(t.loan*S.rate/100*Math.round((new Date(settle(d))-new Date(settle(t.date)))/864e5)/365):0;
+/* 持有中的融資，利息算到「現在能賣的最近一個交易日」的交割日（和台新庫存明細對過）。遇週末、元旦順延，其他國定假日不知道，會少算幾天 */
+function sellDay(d){let x=d>today()?d:today();while(!(new Date(x).getUTCDay()%6)||x.endsWith('-01-01'))x=new Date(+new Date(x)+864e5).toISOString().slice(0,10);return x}
+const moreInt=p=>p.loan&&p.pdate?p.lots.reduce((a,t)=>a+interest(t,sellDay(p.pdate))-interest(t,p.pdate),0):0;
 const futTax=(x,t)=>Math.round(x*units(t)*S.taxF/100);
 /* 股利 V：{代號: {除權息日: [每股現金, 每千股配股, 1 代表有現金增資]}}，交易過的股票才存。除權息日前買進、當天或之後才賣出的拿得到。
    配股入帳前以市價估計，調整過股數後就不再另計。期貨只有現金，由期交所加到買方權益數 */
@@ -445,7 +449,7 @@ const divText=(t,d)=>divList(t,d).flatMap(([x,[cash,n]])=>{const q=Math.round(qt
 /* 一批部位在價格 x、日期 d 出清的損益，已扣費用、稅與利息，含股利 */
 const gain=(t,x,d)=>net1(t,x,d)+divOf(t,x,d);
 function net1(t,x,d){
-  if(isFut(t))return Math.round((x-t.entry)*units(t))-2*t.qty*t.fee-futTax(t.entry,t)-futTax(x,t);
+  if(isFut(t))return Math.round((x-t.entry)*units(t))-2*t.qty*(t.size==='L'?S.fL:S.fS)-futTax(t.entry,t)-futTax(x,t);
   return net(t.entry,x,t.qty,taxOf(t.sym,t.dt,d),t.dt)-interest(t,d);
 }
 const pnlOf=t=>gain(t,t.exit,t.exitDate);
@@ -479,9 +483,10 @@ const byDate=(a,b)=>a.date.localeCompare(b.date);
 const positions=()=>[...byCode(openT(),pidOf).values()].map(l=>posOf(l.sort(byDate)));
 const posByKey=k=>posOf(openT().filter(t=>pidOf(t)===k).sort(byDate));
 const stopLoss=p=>Math.max(0,-p.lots.reduce((a,t)=>a+net1(t,p.stop,p.pdate||t.date),0));
-/* 持有中部位目前的股利，以及含股利的報酬率 */
-const divsOf=p=>p.lots.reduce((a,t)=>a+divOf(t,p.price||p.entry,p.pdate||''),0),retOf=p=>((p.price*units(p)+divsOf(p))/(p.entry*units(p))-1)*100;
-const unreal=p=>p.lots.reduce((a,t)=>a+gain(t,p.price,p.pdate),0);
+/* 持有中部位目前的股利，以及報酬率：未實現損益 ÷ 買進成本，已扣掉費用稅和利息、不含股利，和金額一致 */
+const divsOf=p=>p.lots.reduce((a,t)=>a+divOf(t,p.price||p.entry,p.pdate||''),0),retOf=p=>unreal(p)/(p.entry*units(p))*100;
+/* 持有中的損益不含股利（使用者要求，和台新庫存相同）。股利由 divsOf() 另計，帳戶市值兩個都算 */
+const unreal=p=>p.lots.reduce((a,t)=>a+net1(t,p.price,p.pdate),0)-moreInt(p);
 /* 整筆虧光也不到上限時沒有停損價，存 .01 代表 */
 const NONE=.01,noStop=v=>v<=NONE,stopText=(v,long)=>noStop(v)?long?'不設':'不需要':px(v);
 /* 長線布局：逢低加碼的策略，整個部位不設停損、不受單檔虧損上限限制，也不警告虧損加碼。帳戶回撤警戒、可用現金、融資維持率照常 */
@@ -686,15 +691,15 @@ function undoSale(pieces){
 
 /* 總曝險：現貨與融資算市值，期貨算合約總值。沒有現價或待調整股數的部位，先以成本計 */
 function account(){
-  const ps=positions(),realized=T.filter(t=>t.exit).reduce((a,t)=>a+pnlOf(t),0);let value=0,un=0,paid=0,est=0,loan=0,backed=0,held=0,futUn=0;
+  const ps=positions(),realized=T.filter(t=>t.exit).reduce((a,t)=>a+pnlOf(t),0);let value=0,un=0,paid=0,est=0,loan=0,backed=0,held=0,futUn=0,hdiv=0;
   ps.forEach(p=>{
-    const ok=p.price>0&&!pending(p).length,v=(ok?p.price:p.entry)*units(p),g=ok?unreal(p):0;value+=v;un+=g;if(!ok)est++;
-    if(isFut(p)){held+=marginAt(p,ok?p.price:p.entry,1)||0;futUn+=g}
+    const ok=p.price>0&&!pending(p).length,v=(ok?p.price:p.entry)*units(p),g=ok?unreal(p):0,dv=ok?divsOf(p):0;value+=v;un+=g;hdiv+=dv;if(!ok)est++;
+    if(isFut(p)){held+=marginAt(p,ok?p.price:p.entry,1)||0;futUn+=g+dv}
     else{p.lots.forEach(t=>paid+=t.entry*t.qty+fee(t.entry*t.qty,t.qty)-(t.loan||0));if(p.loan){loan+=p.loan;backed+=v}}
   });
-  const equity=S.capital+realized+un;
-  const divs=ps.reduce((a,p)=>a+(p.price>0&&!pending(p).length?divsOf(p):0),0)+T.filter(t=>t.exit).reduce((a,t)=>a+divOf(t,t.exit,t.exitDate),0);
-  return {divs,ps,value,un,realized,equity,est,loan,held,maint:loan?backed/loan*100:null,cash:S.capital+realized-paid+futUn-held,lev:equity>0?value/equity:null,codes:new Set(ps.map(p=>p.key)).size};
+  const equity=S.capital+realized+un+hdiv;
+  const sdiv=T.filter(t=>t.exit).reduce((a,t)=>a+divOf(t,t.exit,t.exitDate),0);
+  return {hdiv,sdiv,ps,value,un,realized,equity,est,loan,held,maint:loan?backed/loan*100:null,cash:S.capital+realized-paid+futUn-held,lev:equity>0?value/equity:null,codes:new Set(ps.map(p=>p.key)).size};
 }
 /* 帳戶最近有變動的一天：最新收盤、賣出，或加碼還沒有收盤價的部位 */
 function lastDay(a){return [PX.latest,...a.ps.flatMap(p=>p.price>0?[p.pdate,...p.lots.map(t=>t.date)]:[]),...T.filter(t=>t.exit).map(t=>t.exitDate)].filter(Boolean).sort().pop()||''}
@@ -715,7 +720,7 @@ function today1(a){
   let held=0,sold=0,gap=false;const stale=[];
   a.ps.forEach(p=>{if(!(p.price>0)||pending(p).length)return;gap=false;const v=p.lots.reduce((s,t)=>s+part(t,p.price,p.pdate),0);if(!gap)by.set(p.pid,v);held+=v;if(p.pdate<D)stale.push(p)});
   const out=sales(T).filter(x=>x.date===D);out.forEach(x=>{x.day=x.pieces.reduce((s,t)=>s+part(t,t.exit,t.exitDate),0);sold+=x.day});
-  const sum=held+sold,was=a.equity-sum;return {D,P,held,sold,sum,was,pct:was>0?sum/was*100:null,by,out,stale,div,miss:[...miss],ex:[...ex]};
+  const sum=held+sold,was=a.equity-sum+a.ps.reduce((s,p)=>s+(p.price>0&&!pending(p).length?moreInt(p):0),0);return {D,P,held,sold,sum,was,pct:was>0?sum/was*100:null,by,out,stale,div,miss:[...miss],ex:[...ex]};
 }
 function stats(){
   const days=Object.keys(E).sort();let eq=S.capital;const pts=[eq],ptd=['起始'];
@@ -881,6 +886,7 @@ function hero(a,t){
   l.append(el('span','帳戶市值','lbl'),el('span',money(a.equity),'amt'));top.append(l);
   const duo=el('div',null,'duo'),tile=(k,v,p)=>{const d=stat(k,v==null?'—':sgn(v),dir(v));if(p!=null)d.append(el('i',pct(p),dir(v)));return d},cost=a.ps.reduce((s,p)=>s+(p.price>0&&!pending(p).length?p.entry*units(p):0),0);
   duo.append(tile('今日損益'+(t?'　'+md(t.D):''),t?t.sum:null,t?.pct),tile('未實現損益',a.un,cost?a.un/cost*100:null));
+  if(a.hdiv)duo.append(tile('持股股利',a.hdiv));
   const c=el('span','槓桿 ');c.append(el('b',lever(a)));const e=el('span','總曝險 ');e.append(el('b',money(a.value)));const n=el('span','檔數 ');n.append(el('b',a.codes+' / '+S.max));cap.append(c,e,n);
   fill.style.width=w(a.lev||0);const f=el('div',null,'full');f.style.left=w(1);bar.append(fill,f);const m1=el('span','滿倉 1 倍');m1.style.left=w(1);sc.append(m1);
   g.append(cap,bar,sc);return [top,duo,g];
@@ -898,8 +904,8 @@ function figures(p,full){
   const m=el('div',null,'mini'),ok=p.price>0&&!pending(p).length,tg=targetOf(p),far=(d,v)=>{if(ok&&v>0&&!noStop(v))d.append(el('small','離現價 '+pct((v/p.price-1)*100)));return d};
   m.append(kv('進場均價',p4(p.entry),'','--in'),far(kv('停損價',stopText(p.stop,p.long),'','--down'),p.stop),far(kv('目標價',targetText(p),'','--up'),tg),kv((isFut(p)?'結算 ':'收盤 ')+(p.pdate?md(p.pdate):''),p.price?px(p.price):'—'));
   if(full&&ok)m.append(kv('未實現損益',sgn(unreal(p)),dir(unreal(p))),kv('報酬率',pct(retOf(p)),dir(retOf(p))));
-  const dv=ok?divsOf(p):0;if(dv)m.append(kv('累計股利',sgn(dv),dir(dv)));
-  if(p.loan){const v=(ok?p.price:p.entry)*p.qty;m.append(kv('融資金額',money(p.loan)),kv('已計利息',money(p.lots.reduce((a,t)=>a+interest(t,p.pdate||''),0))),kv('維持率',(v/p.loan*100).toFixed(0)+'%'),kv('追繳價',px(p.loan*S.call/100/p.qty)))}
+  const dv=ok?divsOf(p):0;if(dv)m.append(kv('累計股利（另計）',sgn(dv),dir(dv)),kv('含股利的損益',sgn(unreal(p)+dv),dir(unreal(p)+dv)));
+  if(p.loan){const v=(ok?p.price:p.entry)*p.qty;m.append(kv('融資金額',money(p.loan)),kv('已計利息',money(p.lots.reduce((a,t)=>a+interest(t,p.pdate?sellDay(p.pdate):''),0))),kv('維持率',(v/p.loan*100).toFixed(0)+'%'),kv('追繳價',px(p.loan*S.call/100/p.qty)))}
   if(isFut(p)){const x=ok?p.price:p.entry,c=callPrice(p);m.append(kv('合約總值',money(x*units(p))),kv('原始保證金',money(marginAt(p,x,1)||0)),kv('追繳價',c?px(c):'—'),kv('最後交易日',md(expiry(p.month))))}
   return m;
 }
@@ -945,7 +951,7 @@ function holdCard(p,k,day){
     pic.append(kchart(p.key,[p]));
     more.append(el('summary',isFut(p)?'均線、停損與轉倉':'均線與調整'));
     if(p.price>p.stop&&!noStop(p.stop)&&!k.pend.length)info('距停損價還有 '+((1-p.stop/p.price)*100).toFixed(1)+'%');
-    if(p.loan)info('追繳價只用這檔估算，實際看整戶維持率。利息依年利率 '+p.rate+'% 估計。');
+    if(p.loan)info('追繳價只用這檔估算，實際看整戶維持率。利息依年利率 '+S.rate+'% 估計，可以在「設定」修改。');
     if(isFut(p))info('追繳價假設只放原始保證金，實際看帳戶裡的保證金。K 線是現股，期貨價格會有價差。除息時期交所調整權益數的金額，已用現金股利計入。');
     p.lots.forEach(t=>divText(t,p.pdate||'').forEach(x=>info((p.lots.length>1?md(t.date)+' 買進：':'')+x)));
     const fg=futGap(p);if(fg.length)d.append(el('div',fg.map(md).join('、')+' 有減資、配股或現金增資，期交所會調整這個契約。這裡沒有計入，損益可能不準，請以期貨商的帳務為準。','warn'));
@@ -1363,9 +1369,9 @@ function render(){
   $('acct_hero').replaceChildren(...hero(a,today1(a)));
   $('alloc').replaceChildren(...allocEl(a));
   const rb=Object.entries(rebates()).sort(),rbs=rb.reduce((x,[,v])=>x+v,0),rbk=rbs?kv('退佣估計（未計入市值）',money(rbs)):null;if(rbk)rbk.firstChild.append(el('small',rb.slice(-3).map(([m,v])=>+m.slice(5)+' 月 '+money(v)).join('，')+' 元，隔月入帳'));
-  $('acct_sum').replaceChildren(kv('可用現金',money(a.cash),a.cash<0?'neg':''),kv('總曝險',money(a.value)),kv('已實現損益',sgn(a.realized),dir(a.realized)),...(a.divs?[kv('累計股利（已含在損益）',sgn(a.divs),dir(a.divs))]:[]),...(rbk?[rbk]:[]),
+  $('acct_sum').replaceChildren(kv('可用現金',money(a.cash),a.cash<0?'neg':''),kv('總曝險',money(a.value)),kv('已實現損益',sgn(a.realized),dir(a.realized)),...(a.sdiv?[kv('其中股利',sgn(a.sdiv),dir(a.sdiv))]:[]),kv('未實現損益',sgn(a.un),dir(a.un)),...(a.hdiv?[kv('持股股利（另計）',sgn(a.hdiv),dir(a.hdiv))]:[]),...(rbk?[rbk]:[]),
     ...(a.loan?[kv('融資借款',money(a.loan)),kv('整戶維持率',a.maint.toFixed(0)+'%',a.maint<S.call?'neg':'')]:[]),...(a.held?[kv('期貨保證金',money(a.held))]:[]));
-  $('acct_how').textContent='帳戶市值 ＝ 本金 ＋ 已實現損益 ＋ 未實現損益。今日損益 ＝ 帳戶市值和前一個交易日收盤相比的變化，包含當天停利停損賣出的股票。權益曲線一年一頁，從 1 月到 12 月，虛線是那一年年初的金額，也就是前一年最後交易日的帳戶市值。回撤、報酬率和交易成績都每年重新計算。每個交易日都用當天收盤價重算，可回算最近約 130 個交易日；期貨結算價從 2026/12/31 開始有，更早的用現股收盤價估算。槓桿 ＝ 總曝險 ÷ 帳戶市值：0.5 倍代表半倉，1 倍是滿倉，超過 1 倍代表部位比自己的錢大。總曝險是現貨與融資的市值，加上期貨的合約總值。可用現金已扣掉自備款和原始保證金，持股還沒賣出前不含它的股利，因為發放日通常晚幾週。股利從除權息日起算進損益，以稅前計，未扣匯費和補充保費。'+(a.est?'有 '+a.est+' 檔沒有現價或待調整股數，先以成本計。':'');
+  $('acct_how').textContent='帳戶市值 ＝ 本金 ＋ 已實現損益 ＋ 未實現損益 ＋ 持股股利。未實現損益不含股利，和券商庫存的算法相同；賣出後，股利會併入已實現損益。今日損益 ＝ 帳戶市值和前一個交易日收盤相比的變化，包含當天停利停損賣出的股票。權益曲線一年一頁，從 1 月到 12 月，虛線是那一年年初的金額，也就是前一年最後交易日的帳戶市值。回撤、報酬率和交易成績都每年重新計算。每個交易日都用當天收盤價重算，可回算最近約 130 個交易日；期貨結算價從 2026/12/31 開始有，更早的用現股收盤價估算。槓桿 ＝ 總曝險 ÷ 帳戶市值：0.5 倍代表半倉，1 倍是滿倉，超過 1 倍代表部位比自己的錢大。總曝險是現貨與融資的市值，加上期貨的合約總值。可用現金已扣掉自備款和原始保證金，持股還沒賣出前不含它的股利，因為發放日通常晚幾週。股利從除權息日起算進損益，以稅前計，未扣匯費和補充保費。'+(a.est?'有 '+a.est+' 檔沒有現價或待調整股數，先以成本計。':'');
   if(s.years.size)curve(s.years);else{$('y_nav').replaceChildren();$('y_ttl').textContent='交易成績';$('t_bars').replaceChildren();$('stats').replaceChildren(el('div','有交易紀錄後會顯示每一年的成績。','mut'));$('curve').replaceChildren(el('div','結束交易或更新持股價格後，會顯示帳戶市值的變化。','mut'))}
 }
 
@@ -1507,7 +1513,10 @@ DRAFT.forEach(i=>$(i).addEventListener('input',()=>{save();live()}));
 Object.keys(S).forEach(k=>$('s_'+k).addEventListener('input',()=>{unsaved=true;hints();$('s_msg').textContent='有變更還沒儲存。'}));
 const MONEY=['capital','min','minO'];
 $('s_std').onclick=()=>{for(const k of COST)if(!k.startsWith('disc')&&k!=='rebate')$('s_'+k).value=MONEY.includes(k)?group(DEF[k]):DEF[k];unsaved=true;$('s_msg').textContent='已填回現行規定，折數沒有動。按「儲存設定」才會生效。'};
+/* 改了費用類設定後，把持股、市值和最新一天的權益全部重算 */
+function recalc(){unsaved=false;snapshot();save();refresh();updatePrices()}
 $('s_save').onclick=()=>{
+  const was=account();
   const rule={capital:[v=>v>0,'總本金要大於 0。'],risk:[v=>v>0&&v<=100,'單檔虧損上限要在 0 到 100 之間。'],max:[v=>v>=1&&Number.isInteger(v),'持股檔數上限要是 1 以上的整數。'],
     dd:[v=>v>0&&v<=100,'回撤警戒要在 0 到 100 之間。'],disc:[v=>v>=0&&v<=10,'手續費折數要在 0 到 10 之間。'],discD:[v=>v>=0&&v<=10,'現沖手續費折數要在 0 到 10 之間。'],min:[v=>v>=0,'最低手續費不能是負數。'],minO:[v=>v>=0,'最低手續費不能是負數。'],feeP:[v=>v>=0&&v<=1,'手續費率要在 0 到 1 之間。'],
     ...Object.fromEntries(['taxS','taxD','taxE','taxB','taxF'].map(k=>[k,[v=>v>=0&&v<=1,'交易稅率要在 0 到 1 之間。']])),
@@ -1518,7 +1527,9 @@ $('s_save').onclick=()=>{
   for(const d in E)E[d]+=diff; /* 改本金時，已記錄的權益跟著平移，不算成損益 */
   for(const k in rule)S[k]=MONEY.includes(k)?num($('s_'+k).value):+$('s_'+k).value;
   S.tags=$('s_tags').value;S.mas=$('s_mas').value;S.first=$('s_first').value;S.rebate=$('s_rebate').value;if(S.mas!==mas)$('t_ma').value=S.mas;
-  unsaved=false;save();refresh();updatePrices();$('s_msg').textContent=canSave?'設定已儲存。':'這個瀏覽器無法儲存資料。';
+  recalc();
+  const now=account(),L=[['未實現損益','un'],['已實現損益','realized']].filter(([,k])=>Math.round(was[k])!==Math.round(now[k])).map(([n,k])=>n+' '+sgn(was[k])+' → '+sgn(now[k]));
+  $('s_msg').textContent=canSave?'設定已儲存。'+(L.length?'已重算：'+L.join('；')+' 元。':''):'這個瀏覽器無法儲存資料。';
 };
 $('t_dt').addEventListener('change',()=>{live()});
 $('add').onclick=()=>{
@@ -1625,8 +1636,8 @@ function worthOn(d,P){
   }
   return S.capital+v;
 }
-const COST=['feeP','rebate','disc','discD','min','minO','taxS','taxD','taxE','taxB','taxF'];
-const tradeSig=()=>JSON.stringify([T.map(t=>[pidOf(t),t.date,t.paid||t.entry,t.qty,t.exit,t.exitDate,t.adjs?.length,t.loan]),V,COST.map(k=>S[k])]);
+const COST=['feeP','rebate','disc','discD','min','minO','taxS','taxD','taxE','taxB','taxF'],LIVE=[...COST,'rate','fL','fS'];
+const tradeSig=()=>JSON.stringify([T.map(t=>[pidOf(t),t.date,t.paid||t.entry,t.qty,t.exit,t.exitDate,t.adjs?.length,t.loan]),V,LIVE.map(k=>S[k])]);
 async function backfill(ix){
   const key=KEY,sig=tradeSig(),mark=key+ix.latest+sig,first=T.map(t=>t.date).sort()[0];if(PX.filled===mark)return false;
   let n=0;for(const d in E)if(!first||d<first){delete E[d];n++} /* 第一筆買進之前沒有損益 */

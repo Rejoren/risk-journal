@@ -157,7 +157,7 @@ function setRatio(rows){
 }
 /* 整頁只有一筆的價格沒讀到：在當天高低點之間，找唯一能讓損益和券商相同的價格 */
 function fillPrice(rows){
-  const bad=rows.filter(x=>!(x.price>0)),x=bad[0];if(bad.length!==1||rows[0].total==null||!x.code||!x.side||!x.date)return;
+  const bad=rows.filter(x=>{const r=PX.range?.[x.date]?.[x.code];return !(x.price>0)||r&&(x.price<r[0]-1e-6||x.price>r[1]+1e-6)}),x=bad[0]; /* 不在當天高低點內的價格也當作沒讀到 */if(bad.length!==1||rows[0].total==null||!x.code||!x.side||!x.date)return;
   const r=PX.range?.[x.date]?.[x.code],q=rows.reduce((a,y)=>y===x||y.code!==x.code||y.kid!==x.kid?a:a-y.side*y.qty,0)*x.side,was={...x};if(!r||!(q>0))return;
   x.qty=q;let best=null;
   for(let p=r[0],n=0;p<=r[1]+1e-9&&n<600;n++){x.price=p;setRatio(rows);const g=pageGap(rows);if(g!=null&&gapOk(g,rows)&&(!best||Math.abs(g)<Math.abs(best.g)))best={p,g};p=toTick(p*1.00001+.0001,isEtf(x.code),true)}
@@ -214,9 +214,8 @@ function costDialog(list,done){
     const s=el('select');[['0','逐筆折扣'],['1','單月退佣']].forEach(([v,n])=>s.add(new Option(n,v)));s.value=x.v;l.append(el('i','設定是'+(S.rebate==='1'?'單月退佣':'逐筆折扣')+'。'+x.why),s);return [x.k,s,l]});
   msg.setAttribute('role','alert');row.append(yes,no);
   d.append(el('h2','你的費用和設定不同'),el('p','以截圖上的損益為準，推算出下面的設定，可以直接改。更新後，所有交易的損益都會重算。','mut'),...ins.map(x=>x[2]),...(list.some(x=>x.k.startsWith('disc'))&&!list.some(x=>x.k==='rebate')?[el('p','如果券商是先收全額、月底再退，請到「設定」把「手續費怎麼折」改成單月退佣。','mut')]:[]),msg,row);
-  yes.onclick=()=>{for(const [k,i] of ins){if(k==='rebate')continue;const v=+i.value,cap=k==='rate'?30:k.startsWith('disc')?10:k==='min'||k==='minO'?1e4:1;if(i.value.trim()===''||!(v>=0&&v<=cap)){msg.textContent='數字要在 0 到 '+cap+' 之間。';i.focus();return}}const was=S.rate;ins.forEach(([k,i])=>S[k]=k==='rebate'?i.value:+i.value);
-    /* 利率記在每一批融資上，用舊設定記的一起換 */
-    if(S.rate!==was)T.forEach(t=>{if(t.kind==='margin'&&t.rate===was)t.rate=S.rate});d.close();d.remove();unsaved=false;save();refresh();updatePrices();done?.(true)};
+  yes.onclick=()=>{for(const [k,i] of ins){if(k==='rebate')continue;const v=+i.value,cap=k==='rate'?30:k.startsWith('disc')?10:k==='min'||k==='minO'?1e4:1;if(i.value.trim()===''||!(v>=0&&v<=cap)){msg.textContent='數字要在 0 到 '+cap+' 之間。';i.focus();return}}ins.forEach(([k,i])=>S[k]=k==='rebate'?i.value:+i.value);
+    d.close();d.remove();recalc();done?.(true)};
   no.onclick=()=>{d.close();d.remove();done?.(false)};d.addEventListener('cancel',()=>{d.remove();done?.(false)});
   document.body.append(d);d.showModal();
 }
