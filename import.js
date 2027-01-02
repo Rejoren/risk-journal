@@ -27,17 +27,20 @@ function noLines(a,W,H){
   scan(W,H,(x,y)=>ink(x,y),Math.max(60,W*.045));scan(H,W,(y,x)=>ink(x,y),W*.12);
   for(const [i,s,e,v] of del)for(let j=s;j<e;j++)for(let k=-2;k<=2;k++){const x=v?i+k:j,y=v?j:i+k;if(x>=0&&y>=0&&x<W&&y<H){const o=(y*W+x)*4;a[o]=a[o+1]=a[o+2]=255}}
 }
-async function readShot(file){
+/* parse 把文字變成一筆一筆，merge 合併不同讀法的結果：庫存截圖用 holdingsIn，成交截圖用 trades.js 的 tradesIn */
+async function readShot(file,read=holdingsIn,merge=pick,prep){
+  /* prep 準備核對要用的資料（成交日當天的最高最低價），準備好再讀一次 */
+  const parse=async ws=>{const r=read(ws);if(!prep)return r;await prep(r);return read(ws)};
   let c=await inkOf(file),k=1;const w=await ocrWorker(),W=c.width;await w.setParameters({tessedit_pageseg_mode:'11',preserve_interword_spaces:'1'});
-  const get=async()=>wordsOf((await w.recognize(c,{},{blocks:true,text:false})).data),one=await get(),first=holdingsIn(one);
+  const get=async()=>wordsOf((await w.recognize(c,{},{blocks:true,text:false})).data),one=await get(),first=await parse(one);
   if(first.length&&first.every(x=>x.ok))return first;
   /* 有對不上的再用另一種排版模式讀一次，只補第一次漏掉的字 */
   await w.setParameters({tessedit_pageseg_mode:'6'});
-  const all=await get(),two=all.filter(b=>/[\d\u4e00-\u9fff]/.test(b.t)&&!one.some(a=>Math.min(a.x1,b.x1)>Math.max(a.x0,b.x0)&&Math.min(a.y1,b.y1)>Math.max(a.y0,b.y0))),second=holdingsIn([...one,...two]);OCR.words=[...one,...two];
-  let out=pick(pick(first,second),holdingsIn(all));if(out.length&&out.every(x=>x.ok))return out;
+  const all=await get(),two=all.filter(b=>/[\d\u4e00-\u9fff]/.test(b.t)&&!one.some(a=>Math.min(a.x1,b.x1)>Math.max(a.x0,b.x0)&&Math.min(a.y1,b.y1)>Math.max(a.y0,b.y0))),second=await parse([...one,...two]);OCR.words=[...one,...two];
+  let out=merge(merge(first,second),await parse(all));if(out.length&&out.every(x=>x.ok))return out;
   /* 還是對不上就放大再讀。座標換回同一個比例才能和前面合併 */
   c=await inkOf(file,2300);k=c.width/W;if(k<1.1)return out;
-  for(const m of ['6','11']){await w.setParameters({tessedit_pageseg_mode:m});out=pick(out,holdingsIn((await get()).map(b=>({t:b.t,x0:b.x0/k,x1:b.x1/k,y0:b.y0/k,y1:b.y1/k}))));if(out.every(x=>x.ok))break}
+  for(const m of ['6','11']){await w.setParameters({tessedit_pageseg_mode:m});out=merge(out,await parse((await get()).map(b=>({t:b.t,x0:b.x0/k,x1:b.x1/k,y0:b.y0/k,y1:b.y1/k}))));if(out.every(x=>x.ok))break}
   return out;
 }
 /* 沒有交易日期的庫存表，同一檔同類型只會有一列；有日期的才可能一檔多筆 */
@@ -141,8 +144,8 @@ function solve(nums,close,lots,heads){
   }
   return best;
 }
-/* 回傳 [{code, kid, qty, cost, ok}]。ok 代表數字互相對得上 */
-function holdingsIn(words){
+/* 找出每一檔在畫面上佔的那一段。回傳 {list 每一檔, heads 欄位名稱, lots 是否以張計, cut 取得每段的文字}，cut(0) 從股名往下算，cut(1) 以股名置中 */
+function bandsIn(words,HW){
   const rows=rowsOf(words),marks=[];
   const han=t=>/[\u4e00-\u9fff]/.test(t);
   rows.forEach((r,i)=>r.s.forEach((s,j)=>{
@@ -152,16 +155,24 @@ function holdingsIn(words){
   const good=marks.filter(m=>m.sure||marks.some(o=>o!==m&&o.sure&&Math.abs(o.x-m.x)<(m.y1-m.y0)*3)),left=Math.min(...good.map(m=>m.x)),h=(good[0]?.y1-good[0]?.y0)||30,list=[];
   good.filter(m=>m.x-left<h*8).sort((a,b)=>a.m-b.m).forEach(m=>{const p=list[list.length-1];if(p&&p.code===m.code&&(m.m-p.last<h*.6||m.m-p.last<h*4&&!(m.name&&p.name))){p.last=m.m;p.name=p.name||m.name;return}
     if(p&&m.m-p.last<h*2.2&&!m.sure)return;list.push({...m,top:m.m,last:m.m})});
-  if(!list.length)return [];
-  const allText=rows.map(r=>r.s.map(s=>s.t).join(' ')).join('\n'),lots=/張數|[(（]張|\d張/.test(allText),heads=rows.flatMap(r=>r.s.filter(s=>QW.test(s.t)||CW.test(s.t)));
+  if(!list.length)return null;
+  const allText=rows.map(r=>r.s.map(s=>s.t).join(' ')).join('\n'),lots=/張數|[(（]張|\d張/.test(allText),heads=rows.flatMap(r=>r.s.filter(s=>HW.some(w=>w.test(s.t))));
   const step=list.length>1?Math.min(...list.slice(1).map((m,i)=>m.top-list[i].top)):h*6;
   const cut=mode=>list.map((m,i)=>{
     const nx=list[i+1],pv=list[i-1],a=mode?(pv?(pv.last+m.top)/2:m.top-step/2):m.top-h*.8,b=mode?(nx?(nx.top+m.last)/2:m.last+step/2):(nx?nx.top-h*.8:m.top+Math.max(step,h*5)*1.25);
-    const seg=rows.filter(r=>r.m>=a&&r.m<b).flatMap(r=>r.s),text=seg.map(s=>s.t).join(' '),close=PX.close?.[m.code];
-    const own=[m.code.replace(/^0+/,''),...(PX.names[m.code].match(/\d+/g)||[])],nums=seg.flatMap(numsIn).filter(n=>!(n.x0<m.x+h*7&&own.includes(String(n.v))&&!n.dec)),r=close?solve(nums,close,lots,heads):null;
-    return {y:m.top,h,date:dateIn(seg.map(s=>s.t).join(' ')),code:m.code,kid:/融資|[(（ ]資[)） ]/.test(' '+text+' ')?'margin':'cash',short:/融券/.test(text),qty:r?.q||0,cost:r?.c||0,ok:!!r&&r.proof>0&&r.s>=4,price:r?.p||null,score:r?.s||0};
+    const seg=rows.filter(r=>r.m>=a&&r.m<b).flatMap(r=>r.s),own=[m.code.replace(/^0+/,''),...(PX.names[m.code].match(/\d+/g)||[])];
+    return {m,seg,text:seg.map(s=>s.t).join(' '),nums:seg.flatMap(numsIn).filter(n=>!(n.x0<m.x+h*7&&own.includes(String(n.v))&&!n.dec))};
   });
-  const a=cut(0),b=cut(1),sum=l=>l.reduce((s,x)=>s+x.score,0);return once(sum(b)>sum(a)?b:a);
+  return {rows,list,h,heads,lots,cut};
+}
+/* 回傳 [{code, kid, qty, cost, ok}]。ok 代表數字互相對得上 */
+function holdingsIn(words){
+  const B=bandsIn(words,[QW,CW]);if(!B)return [];
+  const read=mode=>B.cut(mode).map(({m,seg,text,nums})=>{
+    const close=PX.close?.[m.code],r=close?solve(nums,close,B.lots,B.heads):null;
+    return {y:m.top,h:B.h,date:dateIn(text),code:m.code,kid:/融資|[(（ ]資[)） ]/.test(' '+text+' ')?'margin':'cash',short:/融券/.test(text),qty:r?.q||0,cost:r?.c||0,ok:!!r&&r.proof>0&&r.s>=4,price:r?.p||null,score:r?.s||0};
+  });
+  const a=read(0),b=read(1),sum=l=>l.reduce((s,x)=>s+x.score,0);return once(sum(b)>sum(a)?b:a);
 }
 
 /* ---- 核對畫面 ---- */
@@ -203,15 +214,19 @@ function shotReview(found){
   const dated=found.length>0&&found.every(x=>x.date);
   box.replaceChildren(el('p','找到 '+found.length+' 筆。請對照截圖核對股數和成本均價，再按加入。','mut'),...(dated?[el('p','買進日期已從截圖帶入。','mut')]:[al,el('p','截圖沒有買進日期的，先填前一個交易日。請改成實際日期，股利、停損提醒和 K 線上的進場點才會正確。','mut')]),tl,th,list,cash,msg,bar);
 }
+async function shotReady(){
+  await updatePrices();if(!PX.ix||!Object.keys(PX.names).length)throw new Error('feed');
+  if(PX.closeDay!==PX.latest){const f=await feed(PX.latest+'.json?v='+PX.ix.days[PX.latest],{cache:'force-cache'});PX.close=Object.fromEntries(Object.entries(f.c).map(([k,v])=>[k,v[0]]));PX.closeDay=PX.latest}
+}
+const shotError=e=>e.message==='feed'?'行情資料沒有載入，請連線後再試。':e.message==='lib'?'辨識工具下載失敗，請連線後再試。':'這張圖讀不出來，請換一張截圖再試。';
 async function shots(files){
   const say=t=>$('o_msg').textContent=t,list=[...files];if(!list.length)return;$('o_out').replaceChildren();$('o_pick').disabled=true;
   try{
-    say('準備行情資料…');await updatePrices();if(!PX.ix||!Object.keys(PX.names).length)throw new Error('feed');
-    if(PX.closeDay!==PX.latest){const f=await feed(PX.latest+'.json?v='+PX.ix.days[PX.latest],{cache:'force-cache'});PX.close=Object.fromEntries(Object.entries(f.c).map(([k,v])=>[k,v[0]]));PX.closeDay=PX.latest}
+    say('準備行情資料…');await shotReady();
     let i=0;OCR.say=m=>{const p=Math.round((m.progress||0)*100);say(m.status==='recognizing text'?'辨識第 '+(i+1)+' / '+list.length+' 張… '+p+'%':'第一次使用要下載辨識工具（約 5 MB）…')};
     const got=[];for(;i<list.length;i++){say('辨識第 '+(i+1)+' / '+list.length+' 張…');(await readShot(list[i])).forEach(x=>{const k=got.findIndex(y=>y.shot!==i&&y.code===x.code&&y.kid===x.kid&&(x.date||y.date?x.date===y.date&&x.qty===y.qty&&x.cost===y.cost:true));x.shot=i;if(k<0)got.push(x);else if(x.ok>got[k].ok||x.ok===got[k].ok&&x.score>got[k].score)got[k]=x})}
     say(got.length?'':'沒有認出持股。請確認截圖有股名或代號、股數和成本均價，也可以在下面自己填。');shotReview(got);
-  }catch(e){console.error(e);say(e.message==='feed'?'行情資料沒有載入，請連線後再試。':e.message==='lib'?'辨識工具下載失敗，請連線後再試。':'這張圖讀不出來，請換一張截圖再試。')}
+  }catch(e){console.error(e);say(shotError(e))}
   finally{OCR.say=null;$('o_pick').disabled=false;$('o_file').value=''}
 }
 $('o_pick').onclick=()=>$('o_file').click();
