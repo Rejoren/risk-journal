@@ -12,7 +12,7 @@ function solveTrade(nums,heads,lots,range){
     for(const mul of lots&&Q.v<1000?[1000,1]:[1])for(const P of N){
       if(P===Q||!(P.v>0)||P.v>2e4)continue;
       const q=Q.v*mul,a=P.v*q,fit=!range||P.v>=range[0]*.995&&P.v<=range[1]*1.005;if(a<1)continue;
-      let s=(fit?range?2:0:-3)+(under(Q,TW.q)?1:0)+(under(P,TW.p)?1:0)+(P.dec?.3:0)+(q%1000?0:.3),amount=false;
+      let s=(fit?range?2:0:-3)+(under(Q,TW.q)?1:0)+(under(P,TW.p)?1:0)+(P.dec?.3:0)+(q%1000?0:.3)+(q<100?-.5:0),amount=false;
       const rest=N.filter(n=>n!==Q&&n!==P),A=rest.find(n=>close1(n.v,a,1)&&n.v>Math.max(q,P.v));if(A){s+=4;amount=true}
       if(!amount&&!(under(Q,TW.q)&&under(P,TW.p))&&!(fit&&range))continue;
       /* 手續費不會超過成交金額的 0.2% 或 50 元；交易稅是已知稅率之一 */
@@ -35,8 +35,30 @@ function shortDate(t){
   const m=noDate(t).match(/(?<![\d/.])(0?[1-9]|1[0-2])\/(0?[1-9]|[12]\d|3[01])(?![\d/])/);if(!m)return '';
   const y=+today().slice(0,4),d=x=>x+'-'+m[1].padStart(2,'0')+'-'+m[2].padStart(2,'0');return d(y)<=today()?d(y):d(y-1);
 }
+/* 股名有罕字、整個認不出來的列：用讀對的那幾個字加上當天股價去推。每一列投票，只有一個答案才採用 */
+function nameHints(rows){
+  stockIn('');const out=new Map(),L=rows.map(r=>{
+    const text=r.s.map(s=>s.t).join(' ');if(!/[買賣]/.test(text)||/\d{1,2}:\d\d|日期|成交[日價]/.test(text)||stockIn(text))return null;
+    const date=dateIn(text)||shortDate(text),name=rare(noDate(text)).replace(/調整|功能/g,'').match(/[\u4e00-\u9fff]+/g)?.join('').split(/融|資|現|券|沖|買|賣/)[0]||'';
+    return date&&PX.range?.[date]&&name.length>1?{m:r.m,date,name,nums:r.s.flatMap(numsIn).map(n=>n.v)}:null}).filter(Boolean);
+  /* 長度相同、只差一個字，而且至少有一個字對 */
+  const like=(a,n)=>{for(let i=0;i+n.length<=a.length;i++){let same=0;for(let k=0;k<n.length;k++)if(a[i+k]===n[k])same++;if(same&&same>=n.length-1)return true}return false};
+  let left=L;
+  while(left.length){
+    const score=LOOK.n.map(([code,n])=>[code,left.reduce((s,r)=>{const g=PX.range[r.date][code];return s+(like(r.name,n)&&g&&r.nums.some(v=>v>=g[0]*.995&&v<=g[1]*1.005)?1:0)},0),n]).filter(x=>x[1]).sort((a,b)=>b[1]-a[1]);
+    if(!score.length||score[1]&&score[1][1]===score[0][1])break;
+    const [code,,n]=score[0],hit=left.filter(r=>like(r.name,n));hit.forEach(r=>out.set(r.m,code));left=left.filter(r=>!hit.includes(r));
+  }
+  return out;
+}
+/* 整張都認不出股名時，至少把每一列列出來讓使用者補，不要只說讀不到 */
+function bareRows(rows){
+  const heads=rows.flatMap(r=>r.s.filter(s=>Object.values(TW).some(w=>w.test(s.t))));
+  return rows.flatMap(r=>{const text=r.s.map(s=>s.t).join(' '),date=dateIn(text)||shortDate(text),nums=r.s.flatMap(numsIn);if(!date||nums.length<2||/\d{1,2}:\d\d/.test(text))return [];
+    const x=solveTrade(nums,heads,false);return [{y:r.m,h:r.h,code:'',date,kid:/資/.test(text)?'margin':'cash',short:false,dt:/沖/.test(text),side:/賣/.test(text)?-1:/買/.test(text)?1:x?.side||0,qty:x?.q||0,price:x?.p||0,fee:x?.fee??null,tax:x?.tax??null,ok:false,score:x?.s||0}]});
+}
 function tradesIn(words){
-  const B=bandsIn(words,Object.values(TW));if(!B)return [];
+  const R0=rowsOf(words),B=bandsIn(words,Object.values(TW),nameHints(R0));if(!B)return bareRows(R0);
   const day=t=>dateIn(t)||shortDate(t),top=B.list[0].top,stamps=B.rows.map(r=>({m:r.m,t:r.s.map(s=>s.t).join(' ')})).filter(r=>!/\d{1,2}:\d\d/.test(r.t)&&!/[~～至]/.test(r.t)).map(r=>({m:r.m,d:day(r.t),alone:!/[\d\u4e00-\u9fff]/.test(noDate(r.t).replace(/(?<!\d)\d{1,2}\/\d{1,2}(?!\d)/,'').replace(/[（(]?(星期|週)?[一二三四五六日][）)]?/g,''))})).filter(r=>r.d),
     /* 日期自成一行、放在每一組上方的版面 */
     titled=stamps.some(s=>s.alone&&s.m<top)&&stamps.every(s=>s.alone);
@@ -50,7 +72,7 @@ function tradesIn(words){
       const hit=here.length===1?here[0]:!here.length&&alt.length===1?alt[0]:null;if(hit)[code,r]=hit;
     }
     const word=text.replace(/買賣別?|買進均|賣出均/g,'');
-    const said=/賣|現沖賣/.test(word)?-1:/買/.test(word)?1:0,side=said||r?.side||0,ok=!!r&&r.s>=4&&(r.amount||r.net)&&r.fit&&!!date&&side!==0&&!(said&&r.side&&said!==r.side);
+    const said=/賣|現沖賣/.test(word)?-1:/買/.test(word)?1:0,side=said||r?.side||0,ok=!!r&&r.s>=4&&(r.amount||r.net)&&r.fit&&!!date&&side!==0&&!(said&&r.side&&said!==r.side)&&!m.hint;
     return {y:m.top,h:B.h,code,date,kid:/融資|資買|資賣|[(（ ]資[)） ]/.test(' '+text+' ')?'margin':'cash',short:/融券|券買|券賣/.test(text),dt:/沖/.test(text),side,qty:r?.q||0,price:r?.p||0,fee:r?.fee??null,tax:r?.tax??null,checked:!!r?.net,ok,score:r?.s||0};
   });
   const a=read(0),b=read(1),sum=l=>l.reduce((s,x)=>s+x.score,0),best=sum(b)>sum(a)?b:a;
@@ -59,17 +81,26 @@ function tradesIn(words){
     const x=solveTrade(nums,B.heads,B.lots);return x&&x.amount?[{y:r.m,h:B.h,code:'',date,kid:/資/.test(text)?'margin':'cash',short:false,dt:/沖/.test(text),side:/賣/.test(text)?-1:/買/.test(text)?1:x.side,qty:x.q,price:x.p,fee:x.fee,tax:x.tax,ok:false,score:x.s}]:[]});
   /* 已實現損益頁上方有券商算好的總損益，用來整頁驗算 */
   const sum1=B.rows.map(r=>tidy(r.s.map(s=>s.t).join(' ')).match(/損益\s*[:：]?\s*([+-]?\d[\d,]*)(?![\d.%])/)).find(Boolean),total=sum1?+sum1[1].replace(/,/g,''):null,sum2=B.rows.map(r=>tidy(r.s.map(s=>s.t).join(' ')).match(/損益率\s*[:：]?\s*([+-]?\d+(?:\.\d+)?)/)).find(Boolean),yld=sum2?+sum2[1]:null;
-  const all=[...best,...lost].map(x=>({...x,total,yld})).sort((p,q)=>p.y-q.y);setRatio(all);fillPrice(all);
+  const all=[...best,...lost].filter(x=>x.qty||x.side||x.date).map(x=>({...x,total,yld})).sort((p,q)=>p.y-q.y);setRatio(all);fillPrice(all);
   /* 對上了就不用再換方式重讀 */
-  if(gapOk(pageGap(all),all))all.forEach(x=>{x.ok=true;x.total1=true});
+  all.forEach(x=>x.alts=x.qty&&x.price?[[x.qty,x.price]]:[]);settlePage(all);
   return all;
+}
+/* 每次讀到的股數和價格可能不同。有券商損益時，從候選裡挑和券商差額最小的組合 */
+function settlePage(rows){
+  const good=()=>{setRatio(rows);return gapOk(pageGap(rows),rows)},done=()=>{rows.forEach(x=>{x.ok=true;x.total1=true});return true};
+  if(!rows.length||rows[0].total==null)return false;
+  if(good())return done();
+  const was=rows.map(x=>[x.qty,x.price]),opt=rows.map(x=>x.alts?.length?x.alts:[[x.qty,x.price]]),n=opt.reduce((a,o)=>a*o.length,1);let hit=null,low=Infinity;
+  if(n>1&&n<=400)for(let i=0;i<n;i++){let k=i;rows.forEach((x,j)=>{const o=opt[j];[x.qty,x.price]=o[k%o.length];k=Math.floor(k/o.length)});setRatio(rows);const g=pageGap(rows);if(gapOk(g,rows)&&Math.abs(g)<low-.5){low=Math.abs(g);hit=rows.map(x=>[x.qty,x.price])}}
+  rows.forEach((x,j)=>[x.qty,x.price]=hit?hit[j]:was[j]);setRatio(rows);return hit?done():false;
 }
 /* 兩次讀法的同一列合併，留下對得上的那個 */
 const pickTrade=(a,b)=>{
   const out=[...a];
   for(const y of b){const i=out.findIndex(x=>(x.code===y.code||!x.code||!y.code)&&Math.abs(x.y-y.y)<x.h*1.1);if(i<0){if(!out.some(x=>Math.abs(x.y-y.y)<x.h*.9))out.push(y);continue}
-    const x=out[i],best=!x.code&&y.code?y:x.code&&!y.code?x:y.ok>x.ok||y.ok===x.ok&&y.score>x.score?y:x,o=best===y?x:y;out[i]={...best,total:best.total??o.total,yld:best.yld??o.yld,date:best.date||o.date,side:best.side||o.side,dt:x.dt||y.dt,kid:x.kid==='margin'||y.kid==='margin'?'margin':'cash'}}
-  return out.filter(x=>x.qty||x.side||x.date).sort((p,q)=>p.y-q.y);
+    const x=out[i],best=!x.code&&y.code?y:x.code&&!y.code?x:y.ok>x.ok||y.ok===x.ok&&y.score>x.score?y:x,o=best===y?x:y;const alts=[...new Map([...(x.alts||[]),...(y.alts||[])].map(a=>[a.join(),a])).values()];out[i]={...best,alts,total:best.total??o.total,yld:best.yld??o.yld,date:best.date||o.date,side:best.side||o.side,dt:x.dt||y.dt,kid:x.kid==='margin'||y.kid==='margin'?'margin':'cash'}}
+  const all=out.filter(x=>x.qty||x.side||x.date).sort((p,q)=>p.y-q.y);if(!all.every(x=>x.total1))settlePage(all);return all;
 };
 /* 讀完後用當天的最高最低價再核一次 */
 async function dayRange(dates){
@@ -145,7 +176,7 @@ const gapOk=(g,rows)=>g!=null&&Math.abs(g)<=3+(rows.some(x=>x.kid==='margin')?ro
 
 /* ---- 手續費與交易稅核對 ---- */
 function costCheck(rows,pages=[]){
-  const out=[],add=(k,name,v,why)=>{if(v!=null&&Math.abs(v-S[k])>1e-9)out.push({k,name,v,why})},good=rows.filter(r=>r.qty>0&&r.price>0&&r.ok);
+  const out=[],add=(k,name,v,why)=>{if(v!=null&&Math.abs(v-S[k])>1e-9)out.push({k,name,v,why})},good=rows.filter(r=>r.qty>0&&r.price>0&&r.ok&&!r.total1); /* 整頁和券商損益相符的，費用和稅一定對，讀糊的數字不能拿來改設定 */
   /* 折數：找一個能同時解釋最多筆手續費的折數，優先常見的折數。收 1 元或 20 元的多半是最低收費，不拿來推折數 */
   const F=good.filter(r=>r.fee>0).map(r=>({a:r.qty*r.price,f:r.fee,odd:r.qty<1000,day:!!r.day})),prop=(x,d)=>Math.floor(x.a*S.feeP/100*d/10+1e-6);
   if(F.some(x=>Math.abs(fee(x.a,x.odd?1:1000,x.day)-x.f)>1)){
@@ -166,7 +197,7 @@ function costCheck(rows,pages=[]){
   /* 稅率 */
   for(const [k,name,test] of [['taxS','股票證交稅（%）',r=>!isEtf(r.sym)&&!r.day],['taxD','現股當沖證交稅（%）',r=>!isEtf(r.sym)&&r.day],['taxE','ETF 證交稅（%）',r=>isEtf(r.sym)&&!isBond(r.sym,r.date)],['taxB','債券 ETF 證交稅（%）',r=>isBond(r.sym,r.date)]]){
     const l=good.filter(r=>r.side<0&&r.tax!=null&&test(r)),bad=l.filter(r=>Math.abs(r.tax-r.qty*r.price*S[k]/100)>1.5);
-    if(l.length&&bad.length===l.length){const x=l.sort((a,b)=>b.qty*b.price-a.qty*a.price)[0],v=x.tax/(x.qty*x.price)*100,std=[.3,.15,.1,0].find(z=>l.every(r=>Math.abs(r.tax-r.qty*r.price*z/100)<=1.5));add(k,name,std??+v.toFixed(3),'截圖賣出 '+money(x.qty*x.price)+' 元收 '+money(x.tax)+' 元')}
+    if(l.length&&bad.length===l.length){const x=l.sort((a,b)=>b.qty*b.price-a.qty*a.price)[0],v=x.tax/(x.qty*x.price)*100;if(k!=='taxB'&&v<.05)continue;const std=[.3,.15,.1,0].find(z=>l.every(r=>Math.abs(r.tax-r.qty*r.price*z/100)<=1.5));add(k,name,std??+v.toFixed(3),'截圖賣出 '+money(x.qty*x.price)+' 元收 '+money(x.tax)+' 元')}
   }
   /* 融資年利率：找一個讓每一頁都和券商損益相同的利率，優先 0.25 的倍數 */
   const P=pages.filter(l=>l.some(x=>x.kid==='margin')&&gapOk(pageGap(l),l));

@@ -73,8 +73,10 @@ const noDate=t=>t.replace(new RegExp(DATE.source,'g'),' ').replace(/\d{1,2}:\d\d
 const plain=s=>s.toUpperCase().replace(/[^0-9A-Z\u4e00-\u9fff]/g,'').replace(/臺/g,'台');
 function near1(a,b){if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)if(a[i]!==b[i])d++;return d<=(a.length>5?2:1)}
 /* 一段文字裡的股票：先看代號，再看股名，最後容許認錯一個字 */
+/* 「碁」幾乎每次都被讀成別的字：啟碁、宏碁 */
+const rare=t=>t.replace(/啓/g,'啟').replace(/([啟宏])[甚其苦革磊巷基棋綦暮碧暴惹若](?!電|亞|盛|泰)/g,'$1碁');
 function stockIn(text){
-  text=noDate(text);
+  text=rare(noDate(text));
   if(LOOK.ver!==PX.ver){LOOK.ver=PX.ver;LOOK.n=Object.entries(PX.names).map(([c,n])=>[c,plain(n)]).filter(x=>x[1].length>1).sort((a,b)=>b[1].length-a[1].length)}
   const s=plain(text),code=text.toUpperCase().match(/(?<![\d.,\/])(00\d{2,4}[A-Z]?|[1-9]\d{3})(?![\d.,%])/g)?.find(c=>PX.names[c]),name=LOOK.n.find(([,n])=>s.includes(n));
   if(name&&code&&name[0]!==code)return s.includes(plain(PX.names[code]))?{code,sure:2,name:1}:{code:name[0],sure:1,name:1};
@@ -145,12 +147,14 @@ function solve(nums,close,lots,heads){
   return best;
 }
 /* 找出每一檔在畫面上佔的那一段。回傳 {list 每一檔, heads 欄位名稱, lots 是否以張計, cut 取得每段的文字}，cut(0) 從股名往下算，cut(1) 以股名置中 */
-function bandsIn(words,HW){
+/* hint：{列的高度: 代號}，股名認不出來時由 trades.js 的 nameHints() 推出來的 */
+function bandsIn(words,HW,hint){
   const rows=rowsOf(words),marks=[];
   const han=t=>/[\u4e00-\u9fff]/.test(t);
   rows.forEach((r,i)=>r.s.forEach((s,j)=>{
     const next=r.s[j+1],low=rows.slice(i+1,i+3).flatMap(x=>x.s).find(x=>Math.abs(x.x0-s.x0)<(s.y1-s.y0)*.8&&x.y0-s.y1<(s.y1-s.y0)*1.2);
     const a=stockIn(s.t)||(next&&!numsIn(next).some(n=>n.dec)?stockIn(s.t+' '+next.t):null)||(han(s.t)&&low?stockIn(s.t+low.t):null);if(a)marks.push({...a,i,x:s.x0,y0:s.y0,y1:s.y1,m:r.m})}));
+  hint?.forEach((code,m)=>{const i=rows.findIndex(r=>r.m===m);if(i>=0&&!marks.some(x=>x.i===i)){const s=rows[i].s[0];marks.push({code,sure:1,name:1,hint:1,i,x:s.x0,y0:s.y0,y1:s.y1,m})}});
   /* 代號和股名分兩行或重複出現時併成一檔；只看最靠左的那一欄 */
   const good=marks.filter(m=>m.sure||marks.some(o=>o!==m&&o.sure&&Math.abs(o.x-m.x)<(m.y1-m.y0)*3)),left=Math.min(...good.map(m=>m.x)),h=(good[0]?.y1-good[0]?.y0)||30,list=[];
   good.filter(m=>m.x-left<h*8).sort((a,b)=>a.m-b.m).forEach(m=>{const p=list[list.length-1];if(p&&p.code===m.code&&(m.m-p.last<h*.6||m.m-p.last<h*4&&!(m.name&&p.name))){p.last=m.m;p.name=p.name||m.name;return}
