@@ -961,6 +961,14 @@ function exDays(key){
   for(const d in o){const e=o[d];if(!e.cash&&!e.n){delete o[d];continue}e.name=(e.n?'權':'')+(e.cash?'息':'');e.text=(e.cash?'除息每股 '+p4(e.cash)+' 元，領 '+money(e.got)+' 元':'')+(e.n?(e.cash?'，':'')+'配股約 '+money(Math.floor(e.q*e.n/1000+1e-6))+' 股':'')}
   return o;
 }
+/* 同一天的買賣合成一個方向：買得多是進，賣得多是出，一樣多不標（當沖或轉倉），點那天仍看得到數量。期貨換算成股數再比 */
+function netOf(list=[]){
+  if(!list.length)return null;
+  const sum=f=>list.filter(x=>!!x.buy===f).reduce((a,x)=>a+x.qty*(x.t.mult||1),0),b=sum(true),o=sum(false),d=b-o;
+  const way=d>0?{name:'進',up:false,c:'--up'}:d<0?{name:'出',up:true,c:'--down'}:{name:''};
+  const one=list[0],text=list.length===1?way.name+' '+px(one.price)+' × '+qtyText(one.qty,one.t):b&&o?(d?'淨'+way.name+' '+money(Math.abs(d))+' 股':'買賣一樣多')+'（買 '+money(b)+'、賣 '+money(o)+'）':way.name+' '+list.length+' 筆，共 '+money(b||o)+' 股';
+  return {...way,text};
+}
 function kchart(key,ps=[]){
   const host=el('div',null,'kc'),cap=el('div',null,'kt'),box=el('div',null,'kp');let v=[],step=1,at=-1,marks={},exs={};
   box.tabIndex=0;box.setAttribute('role','img');host.append(cap,box);
@@ -980,7 +988,7 @@ function kchart(key,ps=[]){
     const top=Math.max(mx,...show.map(l=>l[1])),low=Math.min(mn,...show.map(l=>l[1])),pad=(top-low||top*.02)*.09,hi=top+pad,lo=low-pad,T0=6,B=20,V=46,Y=z=>T0+mt+(hi-z)/(hi-lo)*(hh-T0-B-V-14-mt-mb),vm=Math.max(1,...v.map(q=>q.v));
     /* 進、出、息的擺法：從 K 棒的低點（或高點）往外找第一個空位，不蓋 K 棒也不互相重疊；位置不夠就把價格區縮一點讓出空間 */
     function place(){
-      const list=v.flatMap((q,i)=>[...[true,false].filter(b=>(marks[q.d]||[]).some(x=>!!x.buy===b)).map(b=>({i,up:!b,name:b?'進':'出',c:b?'--up':'--down'})),...(exs[q.d]?[{i,up:true,name:exs[q.d].name,c:'--ex'}]:[])]);
+      const list=v.flatMap((q,i)=>[...[netOf(marks[q.d])].filter(n=>n?.name).map(n=>({i,up:n.up,name:n.name,c:n.c})),...(exs[q.d]?[{i,up:true,name:exs[q.d].name,c:'--ex'}]:[])]);
       for(let turn=0;;turn++){
         const used=[],floor=hh-B-V-10;let a=0,b=0;
         const free=(x0,x1,y0,y1)=>!used.some(u=>u[0]<x1&&u[1]>x0&&u[2]<y1&&u[3]>y0)&&!v.slice(Math.max(0,Math.floor(x0/step)-1),Math.ceil(x1/step)+1).some((q,k)=>{const n=Math.max(0,Math.floor(x0/step)-1)+k,c=X(n),w=Math.max(bw/2,.5);return c-w<x1&&c+w>x0&&Y(q.h)<y1&&Y(q.l)>y0});
@@ -1028,7 +1036,7 @@ function kchart(key,ps=[]){
     const q=v[i],x=box.querySelector('.x');at=q?i:-1;if(!x)return;
     x.setAttribute('visibility',q?'visible':'hidden');if(!q)return legend();
     const c=Math.round((i+.5)*step)+.5;x.setAttribute('x1',c);x.setAttribute('x2',c);
-    cap.textContent=md(q.d)+'　開 '+px(q.o)+'　高 '+px(q.h)+'　低 '+px(q.l)+'　收 '+px(q.c)+'　量 '+money(q.v)+' 張'+(marks[q.d]||[]).map(m=>'　'+(m.buy?'進 ':'出 ')+px(m.price)+' × '+qtyText(m.qty,m.t)).join('')+(exs[q.d]?'　'+exs[q.d].text:'');
+    cap.textContent=md(q.d)+'　開 '+px(q.o)+'　高 '+px(q.h)+'　低 '+px(q.l)+'　收 '+px(q.c)+'　量 '+money(q.v)+' 張'+(marks[q.d]?'　'+netOf(marks[q.d]).text:'')+(exs[q.d]?'　'+exs[q.d].text:'');
   }
   const from=e=>Math.max(0,Math.min(v.length-1,Math.floor((e.clientX-box.getBoundingClientRect().left)/step)));
   box.addEventListener('pointermove',e=>v.length&&point(from(e)));box.addEventListener('pointerdown',e=>v.length&&point(from(e)));
