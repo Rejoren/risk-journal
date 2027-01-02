@@ -160,7 +160,7 @@ details.card{padding-block:8px}details.card[open]{padding-bottom:20px}
 body[data-pane=calc] #alerts{order:2}.foot{order:3}
 
 /* 截圖匯入 */
-.cost{width:min(460px,calc(100vw - 32px));padding:24px;border:0;border-radius:var(--r);background:var(--card);color:var(--fg);box-shadow:0 20px 60px #0006}.cost::backdrop{background:#20120acc}.cost h2{margin-bottom:6px}.cost label{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);color:var(--fg);font-size:15px}.cost label i{grid-column:1;font-style:normal;font-size:14px;color:var(--mut)}.cost label input{grid-column:2;grid-row:1/span 2;margin:0;text-align:right}
+.cost{width:min(460px,calc(100vw - 32px));padding:24px;border:0;border-radius:var(--r);background:var(--card);color:var(--fg);box-shadow:0 20px 60px #0006}.cost::backdrop{background:#20120acc}.cost h2{margin-bottom:6px}.cost label{display:grid;grid-template-columns:minmax(0,1fr) 110px;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);color:var(--fg);font-size:15px}.cost label i{grid-column:1;font-style:normal;font-size:14px;color:var(--mut)}.cost label select{grid-column:2;grid-row:1/span 2;margin:0;font-size:14px;padding-left:10px}.cost label input{grid-column:2;grid-row:1/span 2;margin:0;text-align:right}
 .tsum{padding:14px 16px;margin-bottom:10px;border-radius:18px;background:var(--well)}.tsum>div:first-child{display:flex;justify-content:space-between;gap:10px}.tsum .grid{margin-top:10px}.tsum .grid input{background-color:var(--card)}
 .tick{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:8px;color:var(--fg);font-size:15px;cursor:pointer}.tick input,.pickrow input{flex:none;width:22px;height:22px;min-height:0;margin:0;accent-color:var(--ac)}.tick i{font-style:normal;color:var(--mut);margin-left:8px;font-size:14px}
 .res{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.res span{color:var(--mut);font-size:14px}.res b{font-size:27px;line-height:1.3;font-weight:600}.res i{font-style:normal;font-weight:600}
@@ -310,7 +310,9 @@ body[data-pane=calc] #alerts{order:2}.foot{order:3}
 <label>持股檔數上限<input id="s_max" type="number"></label>
 <label>回撤警戒（%）<input id="s_dd" type="number" step="0.5"></label><details><summary>單檔虧損上限和回撤警戒差在哪？</summary><div id="s_how"></div></details></div>
 <div class="card set" id="s_cost"><h2>手續費與交易稅</h2><label>手續費率（%）<input id="s_feeP" type="number" step="0.0001"></label>
+<label class="sel">手續費怎麼折<select id="s_rebate"><option value="0">逐筆折扣</option><option value="1">單月退佣</option></select></label>
 <label>手續費折數<input id="s_disc" type="number" step="0.01"></label>
+<label>現沖手續費折數<input id="s_discD" type="number" step="0.01"></label>
 <label>整股最低手續費（元）<input id="s_min" class="num"></label>
 <label>零股最低手續費（元）<input id="s_minO" class="num"></label>
 <label>股票證交稅（%）<input id="s_taxS" type="number" step="0.01"></label>
@@ -353,11 +355,12 @@ let uid='';try{uid=JSON.parse(localStorage.getItem(USER))?.uid||''}catch(e){}
 const keyFor=u=>u?BASE+':'+u:BASE;
 let KEY=keyFor(uid);
 const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
-const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2,rr:2,lot1:20,ratioL:60,ratioO:50,rate:6.5,call:120,fL:50,fS:20,first:'1',feeP:.1425,minO:20,taxS:.3,taxD:.15,taxE:.1,taxB:0,taxF:.002};
+const DEF={capital:1000000,risk:1,max:5,dd:5,disc:10,min:20,tags:'回測承接,突破加碼,其他',mas:'60',near:2,rr:2,lot1:20,ratioL:60,ratioO:50,rate:6.5,call:120,fL:50,fS:20,first:'1',feeP:.1425,discD:10,rebate:'0',minO:20,taxS:.3,taxD:.15,taxE:.1,taxB:0,taxF:.002};
 let S,T,E,H,A,C,K,V,draft,canSave=true;
 function readStore(){
   S={...DEF};T=[];E={};H={};A={};C=[];K={};V={};draft={};
-  try{const d=JSON.parse(localStorage.getItem(KEY));if(d){for(const k in DEF)if(typeof d.S?.[k]===typeof DEF[k])S[k]=d.S[k];T=d.T||[];E=d.E||{};H=d.H||{};A=d.A||{};C=d.C||[];K=d.K||{};V=d.V||{};draft=d.draft||{}}}catch(e){canSave=false}
+  try{const d=JSON.parse(localStorage.getItem(KEY));if(d){for(const k in DEF)if(typeof d.S?.[k]===typeof DEF[k])S[k]=d.S[k];if(d.S&&d.S.discD==null)S.discD=S.disc; /* 舊資料沒有現沖折數，沿用一般折數 */
+    T=d.T||[];E=d.E||{};H=d.H||{};A=d.A||{};C=d.C||[];K=d.K||{};V=d.V||{};draft=d.draft||{}}}catch(e){canSave=false}
 }
 readStore();
 const payload=()=>({S,T,E,H,A,C,K,V});
@@ -365,9 +368,16 @@ const DRAFT=['c_sym','c_entry','c_stop','c_qty','t_sym','t_entry','t_exit','t_ex
 function save(){DRAFT.forEach(i=>draft[i]=$(i).value);try{localStorage.setItem(KEY,JSON.stringify({...payload(),draft}));canSave=true}catch(e){canSave=false}window.onAppSave?.()}
 
 /* 手續費率、折數、最低收費和各種稅率都在設定裡改。q 是股數，不滿一張用零股的最低手續費 */
-const fee=(v,q=1000)=>v?Math.max(q<1000?S.minO:S.min,Math.floor(v*S.feeP/100*S.disc/10+1e-6)):0;
+const fee=(v,q=1000,dt)=>v?Math.max(q<1000?S.minO:S.min,Math.floor(v*S.feeP/100*(S.rebate==='1'?10:dt?S.discD:S.disc)/10+1e-6)):0;
+/* 單月退佣：成交時先收全額，所以每筆損益和券商頁面一樣；退回來的另外按月估計，不併入損益 */
+function rebates(){
+  const m={};if(S.rebate!=='1')return m;
+  const add=(d,v,q,dt)=>{const x=Math.floor(fee(v,q,dt)*(1-(dt?S.discD:S.disc)/10)+1e-6);if(x>0)m[d.slice(0,7)]=(m[d.slice(0,7)]||0)+x};
+  for(const l of byCode(T.filter(t=>!isFut(t))).values())ledger(l).forEach(x=>add(x.date,x.price*x.qty,x.qty,!!x.t.dt));
+  return m;
+}
 const taxAmt=(v,tax)=>Math.floor(v*tax/100+1e-6);
-const net=(e,x,q,tax)=>(x-e)*q-fee(e*q,q)-fee(x*q,q)-taxAmt(x*q,tax);
+const net=(e,x,q,tax,dt)=>(x-e)*q-fee(e*q,q,dt)-fee(x*q,q,dt)-taxAmt(x*q,tax);
 const riskOf=(e,s,q,tax)=>-net(e,s,q,tax);
 function maxQty(e,s,tax,budget=S.capital*S.risk/100){
   if(!(e>0&&s>0&&s<e&&S.capital>0))return 0;
@@ -436,7 +446,7 @@ const divText=(t,d)=>divList(t,d).flatMap(([x,[cash,n]])=>{const q=Math.round(qt
 const gain=(t,x,d)=>net1(t,x,d)+divOf(t,x,d);
 function net1(t,x,d){
   if(isFut(t))return Math.round((x-t.entry)*units(t))-2*t.qty*t.fee-futTax(t.entry,t)-futTax(x,t);
-  return net(t.entry,x,t.qty,taxOf(t.sym,t.dt,d))-interest(t,d);
+  return net(t.entry,x,t.qty,taxOf(t.sym,t.dt,d),t.dt)-interest(t,d);
 }
 const pnlOf=t=>gain(t,t.exit,t.exitDate);
 const futOf=(code,size)=>PX.info?.fut?.[code]?.[size];
@@ -529,7 +539,7 @@ function doneText({sym,price,exit,qty,kid,month,date,exitDate,dt}){
   const cut=v=>v?'−'+money(v):'0',t={...z,sym,entry:price,qty,date,dt,exitDate},v=gain(t,exit,exitDate||date),cost=price*units(t),rows=el('div',null,'rows');
   rows.append(kv('買賣價差',sgn((exit-price)*units(t)),dir(exit-price)));
   if(isFut(t))rows.append(kv('手續費（買賣各一次）',cut(2*qty*t.fee)),kv('期交稅 '+S.taxF+'%',cut(futTax(price,t)+futTax(exit,t))));
-  else{rows.append(kv('買進手續費',cut(fee(price*qty,qty))),kv('賣出手續費',cut(fee(exit*qty,qty))),kv('證交稅（'+taxName(sym,dt,exitDate)+' '+taxOf(sym,dt,exitDate)+'%）',cut(taxAmt(exit*qty,taxOf(sym,dt,exitDate)))));if(interest(t,exitDate))rows.append(kv('融資利息',cut(interest(t,exitDate))))}
+  else{rows.append(kv('買進手續費',cut(fee(price*qty,qty,dt))),kv('賣出手續費',cut(fee(exit*qty,qty,dt))),kv('證交稅（'+taxName(sym,dt,exitDate)+' '+taxOf(sym,dt,exitDate)+'%）',cut(taxAmt(exit*qty,taxOf(sym,dt,exitDate)))));if(interest(t,exitDate))rows.append(kv('融資利息',cut(interest(t,exitDate))))}
   const g=divOf(t,exit,exitDate||date);if(g)rows.append(kv('股利',sgn(g),'up'));
   const big=el('div',null,'res '+dir(v));big.append(el('span','淨損益'),el('b',sgn(v)+' 元'),el('i',pct(v/cost*100)));box.append(big,rows,el('div','手續費和稅率可以在「設定」修改。','mut'));return box;
 }
@@ -1352,7 +1362,8 @@ function render(){
   hideAlerts();
   $('acct_hero').replaceChildren(...hero(a,today1(a)));
   $('alloc').replaceChildren(...allocEl(a));
-  $('acct_sum').replaceChildren(kv('可用現金',money(a.cash),a.cash<0?'neg':''),kv('總曝險',money(a.value)),kv('已實現損益',sgn(a.realized),dir(a.realized)),...(a.divs?[kv('累計股利（已含在損益）',sgn(a.divs),dir(a.divs))]:[]),
+  const rb=Object.entries(rebates()).sort(),rbs=rb.reduce((x,[,v])=>x+v,0),rbk=rbs?kv('退佣估計（未計入市值）',money(rbs)):null;if(rbk)rbk.firstChild.append(el('small',rb.slice(-3).map(([m,v])=>+m.slice(5)+' 月 '+money(v)).join('，')+' 元，隔月入帳'));
+  $('acct_sum').replaceChildren(kv('可用現金',money(a.cash),a.cash<0?'neg':''),kv('總曝險',money(a.value)),kv('已實現損益',sgn(a.realized),dir(a.realized)),...(a.divs?[kv('累計股利（已含在損益）',sgn(a.divs),dir(a.divs))]:[]),...(rbk?[rbk]:[]),
     ...(a.loan?[kv('融資借款',money(a.loan)),kv('整戶維持率',a.maint.toFixed(0)+'%',a.maint<S.call?'neg':'')]:[]),...(a.held?[kv('期貨保證金',money(a.held))]:[]));
   $('acct_how').textContent='帳戶市值 ＝ 本金 ＋ 已實現損益 ＋ 未實現損益。今日損益 ＝ 帳戶市值和前一個交易日收盤相比的變化，包含當天停利停損賣出的股票。權益曲線一年一頁，從 1 月到 12 月，虛線是那一年年初的金額，也就是前一年最後交易日的帳戶市值。回撤、報酬率和交易成績都每年重新計算。每個交易日都用當天收盤價重算，可回算最近約 130 個交易日；期貨結算價從 2026/12/31 開始有，更早的用現股收盤價估算。槓桿 ＝ 總曝險 ÷ 帳戶市值：0.5 倍代表半倉，1 倍是滿倉，超過 1 倍代表部位比自己的錢大。總曝險是現貨與融資的市值，加上期貨的合約總值。可用現金已扣掉自備款和原始保證金，持股還沒賣出前不含它的股利，因為發放日通常晚幾週。股利從除權息日起算進損益，以稅前計，未扣匯費和補充保費。'+(a.est?'有 '+a.est+' 檔沒有現價或待調整股數，先以成本計。':'');
   if(s.years.size)curve(s.years);else{$('y_nav').replaceChildren();$('y_ttl').textContent='交易成績';$('t_bars').replaceChildren();$('stats').replaceChildren(el('div','有交易紀錄後會顯示每一年的成績。','mut'));$('curve').replaceChildren(el('div','結束交易或更新持股價格後，會顯示帳戶市值的變化。','mut'))}
@@ -1451,7 +1462,7 @@ $('t_tag').addEventListener('change',()=>{$('t_ma').value=$('t_tag').value===LON
 
 /* 設定欄位下方的說明 */
 const HELP={capital:'計算可買股數、帳戶市值和槓桿的基準。',risk:'同一檔股票所有部位合計，打到停損最多虧總本金的幾 %。停損價由它算出。',lot1:'部位計算用這個比例建議數量。融資用市值、期貨用合約總值計算，同一檔合計不超過它。',max:'超過這個檔數再買新股票，會警告。',dd:'看整個帳戶：市值從今年最高點回落這麼多，就提醒降低部位。每年 1 月重新計算，起點是去年最後交易日的市值。',
-  feeP:'法定上限 0.1425%，買和賣各收一次。',disc:'6 折填 6，2.8 折填 2.8，沒有折扣填 10。',min:'成交滿 1,000 股時，每筆的最低收費。',minO:'不滿 1,000 股時的最低收費，很多券商是 1 元。',taxS:'賣出時收，法定 0.3%。',taxD:'同一天買進又賣出的股票減半，優惠到 2027 年底。',taxE:'股票型 ETF 法定 0.1%，當沖沒有減半。',taxB:'代號尾碼 B 或 D，停徵到 2036 年底。',taxF:'股票期貨 0.002%，買和賣各收一次。',rr:'賺幾元對賠 1 元。目標價 ＝ 進場價 ＋ 停損距離 × 這個數字。',mas:'收盤跌破這條均線就提醒。新增交易時可以逐筆改。',near:'離停損價或均線剩這麼近（%），就先提醒。',
+  feeP:'法定上限 0.1425%，買和賣各收一次。',rebate:'逐筆：成交當下就收折扣後的手續費。單月：先收全額，隔月退回戶頭；每筆損益會和券商頁面一樣，退佣另外列在「帳戶市值」。',disc:'6 折填 6，2.8 折填 2.8，沒有折扣填 10。單月退佣的填退佣後的折數，用來估計會退多少。',discD:'現股當沖的折數。現沖沒有退佣就填 10，和一般交易相同就填一樣的數字。',min:'成交滿 1,000 股時，每筆的最低收費。',minO:'不滿 1,000 股時的最低收費，很多券商是 1 元。',taxS:'賣出時收，法定 0.3%。',taxD:'同一天買進又賣出的股票減半，優惠到 2027 年底。',taxE:'股票型 ETF 法定 0.1%，當沖沒有減半。',taxB:'代號尾碼 B 或 D，停徵到 2036 年底。',taxF:'股票期貨 0.002%，買和賣各收一次。',rr:'賺幾元對賠 1 元。目標價 ＝ 進場價 ＋ 停損距離 × 這個數字。',mas:'收盤跌破這條均線就提醒。新增交易時可以逐筆改。',near:'離停損價或均線剩這麼近（%），就先提醒。',
   ratioL:'券商借你的比例，其餘是自備款。',ratioO:'上櫃股票通常比上市低。',rate:'用來估計融資利息。',call:'融資股票市值 ÷ 借款，低於這個數字會被追繳。',fL:'買和賣各收一次。',fS:'買和賣各收一次。',first:'沒有獲利中的同檔現貨，就用融資或期貨，會警告。'};
 for(const k in HELP)$('s_'+k).after(el('span',HELP[k],'help'));
 function howText(){
@@ -1495,10 +1506,10 @@ DRAFT.forEach(i=>$(i).addEventListener('input',()=>{save();live()}));
 ['c_sym','t_sym'].forEach(i=>$(i).addEventListener('change',e=>{e.target.value=resolveSym(e.target.value);save();live()}));
 Object.keys(S).forEach(k=>$('s_'+k).addEventListener('input',()=>{unsaved=true;hints();$('s_msg').textContent='有變更還沒儲存。'}));
 const MONEY=['capital','min','minO'];
-$('s_std').onclick=()=>{for(const k of COST)if(k!=='disc')$('s_'+k).value=MONEY.includes(k)?group(DEF[k]):DEF[k];unsaved=true;$('s_msg').textContent='已填回現行規定，折數沒有動。按「儲存設定」才會生效。'};
+$('s_std').onclick=()=>{for(const k of COST)if(!k.startsWith('disc')&&k!=='rebate')$('s_'+k).value=MONEY.includes(k)?group(DEF[k]):DEF[k];unsaved=true;$('s_msg').textContent='已填回現行規定，折數沒有動。按「儲存設定」才會生效。'};
 $('s_save').onclick=()=>{
   const rule={capital:[v=>v>0,'總本金要大於 0。'],risk:[v=>v>0&&v<=100,'單檔虧損上限要在 0 到 100 之間。'],max:[v=>v>=1&&Number.isInteger(v),'持股檔數上限要是 1 以上的整數。'],
-    dd:[v=>v>0&&v<=100,'回撤警戒要在 0 到 100 之間。'],disc:[v=>v>=0&&v<=10,'手續費折數要在 0 到 10 之間。'],min:[v=>v>=0,'最低手續費不能是負數。'],minO:[v=>v>=0,'最低手續費不能是負數。'],feeP:[v=>v>=0&&v<=1,'手續費率要在 0 到 1 之間。'],
+    dd:[v=>v>0&&v<=100,'回撤警戒要在 0 到 100 之間。'],disc:[v=>v>=0&&v<=10,'手續費折數要在 0 到 10 之間。'],discD:[v=>v>=0&&v<=10,'現沖手續費折數要在 0 到 10 之間。'],min:[v=>v>=0,'最低手續費不能是負數。'],minO:[v=>v>=0,'最低手續費不能是負數。'],feeP:[v=>v>=0&&v<=1,'手續費率要在 0 到 1 之間。'],
     ...Object.fromEntries(['taxS','taxD','taxE','taxB','taxF'].map(k=>[k,[v=>v>=0&&v<=1,'交易稅率要在 0 到 1 之間。']])),
     near:[v=>v>=0&&v<100,'預先提醒的距離要在 0 到 100 之間。'],rr:[v=>v>0&&v<=100,'目標盈虧比要大於 0。'],lot1:[v=>v>0&&v<=100,'第一筆部位要在 0 到 100 之間。'],ratioL:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],ratioO:[v=>v>=0&&v<=90,'融資成數要在 0 到 90 之間。'],
     rate:[v=>v>=0&&v<=30,'融資年利率要在 0 到 30 之間。'],call:[v=>v>=100&&v<=200,'追繳門檻要在 100 到 200 之間。'],fL:[v=>v>=0,'手續費不能是負數。'],fS:[v=>v>=0,'手續費不能是負數。']};
@@ -1506,7 +1517,7 @@ $('s_save').onclick=()=>{
   const mas=S.mas,diff=num($('s_capital').value)-S.capital;
   for(const d in E)E[d]+=diff; /* 改本金時，已記錄的權益跟著平移，不算成損益 */
   for(const k in rule)S[k]=MONEY.includes(k)?num($('s_'+k).value):+$('s_'+k).value;
-  S.tags=$('s_tags').value;S.mas=$('s_mas').value;S.first=$('s_first').value;if(S.mas!==mas)$('t_ma').value=S.mas;
+  S.tags=$('s_tags').value;S.mas=$('s_mas').value;S.first=$('s_first').value;S.rebate=$('s_rebate').value;if(S.mas!==mas)$('t_ma').value=S.mas;
   unsaved=false;save();refresh();updatePrices();$('s_msg').textContent=canSave?'設定已儲存。':'這個瀏覽器無法儲存資料。';
 };
 $('t_dt').addEventListener('change',()=>{live()});
@@ -1538,7 +1549,7 @@ function setData(d,fresh){
   const day=x=>/^\d{4}-\d\d-\d\d$/.test(x);
   if(fresh){S={...DEF};A={};K={};C=[]}V={};
   for(const [k,h] of Object.entries(d.V||{}))for(const x in h)if(day(x)&&Array.isArray(h[x])&&h[x].every(n=>n>=0))(V[k]=V[k]||{})[x]=h[x];
-  for(const k in S)if(typeof d.S?.[k]===typeof S[k])S[k]=d.S[k];
+  for(const k in S)if(typeof d.S?.[k]===typeof S[k])S[k]=d.S[k];if(d.S&&d.S.discD==null)S.discD=S.disc;
   T=d.T;E=Object.fromEntries(Object.entries(d.E||{}).filter(([k,v])=>day(k)&&Number.isFinite(v)));
   H=Object.fromEntries(Object.entries(d.H||{}).map(([k,h])=>[k,Object.fromEntries(Object.entries(h||{}).filter(([x,v])=>day(x)&&Array.isArray(v)&&v[0]>0))]));
   for(const [k,h] of Object.entries(d.A||{}))for(const x in h)if(day(x)&&h[x]>0)(A[k]=A[k]||{})[x]=h[x];
@@ -1562,7 +1573,7 @@ window.App={payload,validData,keyFor,openTab,get uid(){return uid},get trades(){
   replace(d){setData(d,true);refresh();save()},
   use(u){uid=u;KEY=keyFor(u);readStore();unsaved=false;PX.at=0;refresh()},
   /* 使用者自己輸入的部分；自動更新的價格不算修改 */
-  mine(d){const x=d||{S,T};return JSON.stringify([Object.keys(DEF).map(k=>x.S?.[k]??DEF[k]),x.T.map(({price,pdate,...t})=>t)])},
+  mine(d){const x=d||{S,T};return JSON.stringify([Object.keys(DEF).map(k=>x.S?.[k]??(k==='discD'?x.S?.disc:null)??DEF[k]),x.T.map(({price,pdate,...t})=>t)])},
   prices:()=>updatePrices(),
   guest(){try{const d=JSON.parse(localStorage.getItem(BASE));return validData(d)&&d.T.length?d:null}catch(e){return null}},
   absorb(g){
@@ -1614,7 +1625,7 @@ function worthOn(d,P){
   }
   return S.capital+v;
 }
-const COST=['feeP','disc','min','minO','taxS','taxD','taxE','taxB','taxF'];
+const COST=['feeP','rebate','disc','discD','min','minO','taxS','taxD','taxE','taxB','taxF'];
 const tradeSig=()=>JSON.stringify([T.map(t=>[pidOf(t),t.date,t.paid||t.entry,t.qty,t.exit,t.exitDate,t.adjs?.length,t.loan]),V,COST.map(k=>S[k])]);
 async function backfill(ix){
   const key=KEY,sig=tradeSig(),mark=key+ix.latest+sig,first=T.map(t=>t.date).sort()[0];if(PX.filled===mark)return false;
